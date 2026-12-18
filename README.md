@@ -1,3 +1,7 @@
+<p align="center">
+  <img src=".github/assets/rencana-banner.jpg" alt="Rencana — Lightweight Project Management on Cloudflare (Workers + D1 + R2 + MCP AI Agents)" width="100%" />
+</p>
+
 # Rencana
 
 **Lightweight, self-hosted project management built natively on Cloudflare (Workers + D1 + R2).**
