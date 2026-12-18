@@ -1,13 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { startRegistration } from '@simplewebauthn/browser';
-import { Check, Copy, KeyRound, Mail, Plus, Search, Send, Shield, Trash2 } from 'lucide-react';
-import { api, formatShortDate } from '../lib/api';
+import { Check, Copy, FolderLock, KeyRound, Mail, Plus, Search, Send, Shield, Trash2 } from 'lucide-react';
+import { api, avatarUrlFor, formatShortDate } from '../lib/api';
 import { Avatar, Button, Chip, Modal } from './ui';
 
 // --- S06 Home & Inbox ---
 
-export function InboxPage({ workspaceId }: { workspaceId: string }) {
+export function InboxPage({
+  workspaceId,
+  onSelectIssue,
+}: {
+  workspaceId: string;
+  onSelectIssue: (projectId: string, issueId: string) => void;
+}) {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ['notifications', workspaceId],
@@ -22,9 +28,20 @@ export function InboxPage({ workspaceId }: { workspaceId: string }) {
     qc.invalidateQueries({ queryKey: ['notifications', workspaceId] });
   }
 
+  function handleOpenNotification(n: any, issueId?: string | null, projectId?: string | null) {
+    if (!n.read_at) {
+      api(`/api/workspaces/${workspaceId}/notifications/${n.id}/read`, { method: 'POST' })
+        .then(() => qc.invalidateQueries({ queryKey: ['notifications', workspaceId] }))
+        .catch(() => {});
+    }
+    if (issueId) {
+      onSelectIssue(projectId || '', issueId);
+    }
+  }
+
   return (
-    <div className="flex-1 overflow-y-auto p-6">
-      <div className="mb-5 flex items-center justify-between">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3">
           <h1 className="text-xl font-semibold">Inbox &amp; Overview</h1>
           <Chip dotColor="#D14200">{unread} unread</Chip>
@@ -34,7 +51,7 @@ export function InboxPage({ workspaceId }: { workspaceId: string }) {
         </Button>
       </div>
 
-      <div className="rounded-[22px] bg-[var(--bg-subtle)] p-5">
+      <div className="rounded-[22px] bg-[var(--bg-subtle)] p-4 sm:p-5">
         <h2 className="mb-3 text-sm font-semibold">Recent Notifications</h2>
         {notifications.length === 0 ? (
           <p className="py-12 text-center text-sm text-[var(--text-secondary)]">
@@ -44,20 +61,29 @@ export function InboxPage({ workspaceId }: { workspaceId: string }) {
           <div className="space-y-2.5">
             {notifications.map((n) => {
               const p = JSON.parse(n.payload || '{}');
+              const issueId = n.issue_id || p.issueId || null;
+              const projectId = n.project_id || p.projectId || null;
               return (
-                <div
+                <button
                   key={n.id}
-                  className="rencana-card-shadow flex items-center justify-between rounded-[16px] bg-[var(--bg-surface)] px-4 py-3.5"
+                  type="button"
+                  disabled={!issueId}
+                  onClick={() => handleOpenNotification(n, issueId, projectId)}
+                  className={`rencana-card-shadow flex w-full items-center justify-between gap-3 rounded-[16px] border border-transparent bg-[var(--bg-surface)] px-4 py-3.5 text-left transition ${
+                    issueId ? 'cursor-pointer hover:border-[var(--accent-primary)]/40' : 'cursor-default'
+                  }`}
                 >
-                  <div className="flex items-center gap-3">
-                    {!n.read_at && <span className="h-2 w-2 rounded-full bg-[var(--accent-primary)]" />}
-                    <div>
-                      <div className="text-sm font-semibold">{p.issueKey ? `${p.issueKey} · ${p.title}` : n.type}</div>
-                      {p.preview && <div className="text-xs text-[var(--text-secondary)]">{p.preview}</div>}
+                  <div className="flex min-w-0 items-center gap-3">
+                    {!n.read_at && <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--accent-primary)]" />}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                        {p.issueKey ? `${p.issueKey} · ${p.title}` : p.title || n.type}
+                      </div>
+                      {p.preview && <div className="truncate text-xs text-[var(--text-secondary)]">{p.preview}</div>}
                     </div>
                   </div>
-                  <span className="text-xs text-[var(--text-muted)]">{formatShortDate(n.created_at)}</span>
-                </div>
+                  <span className="shrink-0 text-xs text-[var(--text-muted)]">{formatShortDate(n.created_at)}</span>
+                </button>
               );
             })}
           </div>
@@ -74,33 +100,75 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
   const [filter, setFilter] = useState<'all' | 'people' | 'agents'>('all');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'guest'>('member');
+  const [inviteProjectIds, setInviteProjectIds] = useState<string[]>([]);
+  const [initializedInviteProjects, setInitializedInviteProjects] = useState(false);
   const [inviteResult, setInviteResult] = useState('');
+  const [editingMember, setEditingMember] = useState<{ id: string; name: string; projectIds: string[] } | null>(null);
+  const [savingAccess, setSavingAccess] = useState(false);
 
   const { data } = useQuery({
     queryKey: ['members', workspaceId],
-    queryFn: () => api<{ members: any[]; invitations: any[] }>(`/api/workspaces/${workspaceId}/members`),
+    queryFn: () => api<{ members: any[]; invitations: any[]; projects?: any[] }>(`/api/workspaces/${workspaceId}/members`),
   });
 
   const allMembers = data?.members || [];
   const invitations = data?.invitations || [];
+  const workspaceProjects = data?.projects || [];
+  const projectMap = new Map(workspaceProjects.map((p: any) => [p.id, p]));
+
+  useEffect(() => {
+    setInitializedInviteProjects(false);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!initializedInviteProjects && workspaceProjects.length > 0) {
+      setInviteProjectIds(workspaceProjects.map((p: any) => p.id));
+      setInitializedInviteProjects(true);
+    }
+  }, [initializedInviteProjects, workspaceProjects]);
+
   const filtered = allMembers.filter((m) =>
     filter === 'all' ? true : filter === 'agents' ? Boolean(m.is_agent) : !m.is_agent
   );
+
+  function toggleInviteProject(pid: string) {
+    setInviteProjectIds((cur) => (cur.includes(pid) ? cur.filter((id) => id !== pid) : [...cur, pid]));
+  }
 
   async function sendInvite(e: React.FormEvent) {
     e.preventDefault();
     if (!inviteEmail.trim()) return;
     const res = await api<{ inviteUrl: string }>(`/api/workspaces/${workspaceId}/invitations`, {
       method: 'POST',
-      body: JSON.stringify({ email: inviteEmail.trim(), role: inviteRole }),
+      body: JSON.stringify({
+        email: inviteEmail.trim(),
+        role: inviteRole,
+        projectIds: inviteRole === 'admin' ? [] : inviteProjectIds,
+      }),
     });
     setInviteEmail('');
     setInviteResult(`Invitation sent! Link: ${res.inviteUrl}`);
     qc.invalidateQueries({ queryKey: ['members', workspaceId] });
   }
 
+  async function saveMemberProjectAccess() {
+    if (!editingMember) return;
+    setSavingAccess(true);
+    try {
+      await api(`/api/workspaces/${workspaceId}/members/${editingMember.id}/projects`, {
+        method: 'PUT',
+        body: JSON.stringify({ projectIds: editingMember.projectIds }),
+      });
+      setEditingMember(null);
+      qc.invalidateQueries({ queryKey: ['members', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['projects', workspaceId] });
+    } finally {
+      setSavingAccess(false);
+    }
+  }
+
   return (
-    <div className="flex-1 overflow-y-auto p-6">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Members</h1>
         <div className="flex gap-1.5">
@@ -128,24 +196,67 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_360px]">
         <div className="rounded-[22px] bg-[var(--bg-subtle)] p-4">
           <div className="space-y-2">
-            {filtered.map((m) => (
-              <div
-                key={m.id}
-                className="rencana-card-shadow flex items-center justify-between rounded-[16px] bg-[var(--bg-surface)] px-4 py-3"
-              >
-                <div className="flex items-center gap-3">
-                  <Avatar name={m.name} isAgent={Boolean(m.is_agent)} size={34} />
-                  <div>
-                    <div className="flex items-center gap-2 text-sm font-semibold">
-                      {m.name}
-                      {Boolean(m.is_agent) && <Chip dark>AI AGENT</Chip>}
+            {filtered.map((m) => {
+              const isFullAccess = m.role === 'owner' || m.role === 'admin';
+              const memberProjIds: string[] = m.project_ids || [];
+              return (
+                <div
+                  key={m.id}
+                  className="rencana-card-shadow flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-[var(--bg-surface)] px-4 py-3"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar
+                      name={m.name}
+                      isAgent={Boolean(m.is_agent)}
+                      avatarUrl={avatarUrlFor(m.id, m.avatar_key)}
+                      size={34}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-sm font-semibold">
+                        <span className="truncate">{m.name}</span>
+                        {Boolean(m.is_agent) && <Chip dark>AI AGENT</Chip>}
+                      </div>
+                      <div className="truncate text-xs text-[var(--text-secondary)]">{m.email}</div>
+                      {!isFullAccess && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1">
+                          {memberProjIds.length === 0 ? (
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {m.is_agent ? 'All projects (default)' : 'No project access'}
+                            </span>
+                          ) : (
+                            memberProjIds.map((pid) => {
+                              const p = projectMap.get(pid);
+                              if (!p) return null;
+                              return (
+                                <span
+                                  key={pid}
+                                  className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-body)]"
+                                >
+                                  <span style={{ background: p.color || '#FF6B1A' }} className="h-1.5 w-1.5 rounded-full" />
+                                  {p.name}
+                                </span>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
                     </div>
-                    <div className="text-xs text-[var(--text-secondary)]">{m.email}</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {!isFullAccess && workspaceProjects.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingMember({ id: m.id, name: m.name, projectIds: [...memberProjIds] })}
+                        className="inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <FolderLock className="h-3 w-3" /> Projects
+                      </button>
+                    )}
+                    <Chip>{m.role}</Chip>
                   </div>
                 </div>
-                <Chip>{m.role}</Chip>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -170,6 +281,46 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
               <option value="admin">Admin</option>
               <option value="guest">Guest (client access)</option>
             </select>
+
+            {inviteRole === 'admin' ? (
+              <p className="rounded-[12px] bg-[var(--bg-subtle)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                Admins automatically have access to all projects in this workspace.
+              </p>
+            ) : (
+              workspaceProjects.length > 0 && (
+                <div className="rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-subtle)]/60 p-3">
+                  <div className="mb-2 flex items-center justify-between text-xs font-semibold text-[var(--text-body)]">
+                    <span>Project Access ({inviteProjectIds.length}/{workspaceProjects.length})</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setInviteProjectIds(
+                          inviteProjectIds.length === workspaceProjects.length ? [] : workspaceProjects.map((p: any) => p.id)
+                        )
+                      }
+                      className="text-[11px] font-medium text-[var(--accent-primary)] cursor-pointer"
+                    >
+                      {inviteProjectIds.length === workspaceProjects.length ? 'Clear' : 'Select all'}
+                    </button>
+                  </div>
+                  <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                    {workspaceProjects.map((p: any) => (
+                      <label key={p.id} className="flex items-center gap-2 text-xs text-[var(--text-body)] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={inviteProjectIds.includes(p.id)}
+                          onChange={() => toggleInviteProject(p.id)}
+                          className="h-3.5 w-3.5 rounded accent-[var(--accent-primary)]"
+                        />
+                        <span style={{ background: p.color || '#FF6B1A' }} className="h-2.5 w-2.5 shrink-0 rounded-[4px]" />
+                        <span className="truncate">{p.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )
+            )}
+
             <Button type="submit" variant="primary" className="w-full">
               <Send className="h-3.5 w-3.5" /> Send Invitation
             </Button>
@@ -182,29 +333,86 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
             <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
               <h3 className="mb-2.5 text-xs font-semibold">Pending Invitations ({invitations.length})</h3>
               <div className="space-y-2">
-                {invitations.map((inv) => (
-                  <div key={inv.id} className="flex items-center justify-between rounded-[14px] bg-[var(--bg-subtle)] px-3 py-2.5">
-                    <div>
-                      <div className="text-xs font-semibold">{inv.email}</div>
-                      <div className="text-[11px] text-[var(--text-secondary)]">{inv.role}</div>
+                {invitations.map((inv) => {
+                  const invProjIds: string[] = inv.project_ids || [];
+                  return (
+                    <div key={inv.id} className="flex items-center justify-between gap-2 rounded-[14px] bg-[var(--bg-subtle)] px-3 py-2.5">
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-semibold">{inv.email}</div>
+                        <div className="text-[11px] text-[var(--text-secondary)]">
+                          {inv.role}
+                          {inv.role !== 'admin' && invProjIds.length > 0
+                            ? ` · ${invProjIds.map((pid) => projectMap.get(pid)?.name).filter(Boolean).join(', ')}`
+                            : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await api(`/api/workspaces/${workspaceId}/invitations/${inv.id}`, { method: 'DELETE' });
+                          qc.invalidateQueries({ queryKey: ['members', workspaceId] });
+                        }}
+                        className="shrink-0 text-xs text-[var(--text-secondary)] hover:text-red-600 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await api(`/api/workspaces/${workspaceId}/invitations/${inv.id}`, { method: 'DELETE' });
-                        qc.invalidateQueries({ queryKey: ['members', workspaceId] });
-                      }}
-                      className="text-xs text-[var(--text-secondary)] hover:text-red-600 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
         </div>
       </div>
+
+      <Modal
+        open={Boolean(editingMember)}
+        onClose={() => setEditingMember(null)}
+        title={`Project Access — ${editingMember?.name || ''}`}
+        widthClass="max-w-[440px]"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-[var(--text-secondary)]">
+            Select which projects this member can view and work on.
+          </p>
+          <div className="max-h-60 space-y-2 overflow-y-auto rounded-[16px] bg-[var(--bg-subtle)] p-3">
+            {workspaceProjects.map((p: any) => {
+              const checked = editingMember?.projectIds.includes(p.id) || false;
+              return (
+                <label key={p.id} className="flex items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-sm hover:bg-[var(--bg-surface)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      setEditingMember((cur) =>
+                        cur
+                          ? {
+                              ...cur,
+                              projectIds: cur.projectIds.includes(p.id)
+                                ? cur.projectIds.filter((id) => id !== p.id)
+                                : [...cur.projectIds, p.id],
+                            }
+                          : null
+                      )
+                    }
+                    className="h-4 w-4 rounded accent-[var(--accent-primary)]"
+                  />
+                  <span style={{ background: p.color || '#FF6B1A' }} className="h-3 w-3 shrink-0 rounded-[4px]" />
+                  <span className="truncate font-medium">{p.name}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setEditingMember(null)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="primary" disabled={savingAccess} onClick={saveMemberProjectAccess}>
+              {savingAccess ? 'Saving...' : 'Save Access'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
@@ -248,8 +456,8 @@ export function AgentsPage({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-6">
-      <div className="mb-5 flex items-center justify-between">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">AI Agents &amp; MCP Server</h1>
         <Button variant="primary" onClick={() => setOpenCreate(true)}>
           <Plus className="h-4 w-4" /> Create agent
@@ -473,7 +681,7 @@ export function SettingsPage({
   }
 
   return (
-    <div className="flex-1 overflow-y-auto p-6">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">Settings</h1>
         <div className="flex gap-1.5 rounded-full bg-[var(--bg-canvas)] p-1">
@@ -498,12 +706,12 @@ export function SettingsPage({
       {subTab === 'profile' && (
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="space-y-4 rounded-[24px] bg-[var(--bg-subtle)] p-5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Avatar name={user.name} size={46} />
-                <div>
-                  <div className="font-semibold">{user.name}</div>
-                  <div className="text-xs text-[var(--text-secondary)]">{user.email}</div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={user.name} avatarUrl={avatarUrlFor(user.id, user.avatarKey)} size={46} />
+                <div className="min-w-0">
+                  <div className="truncate font-semibold">{user.name}</div>
+                  <div className="truncate text-xs text-[var(--text-secondary)]">{user.email}</div>
                 </div>
               </div>
               <Button variant="secondary" onClick={onToggleTheme}>
@@ -699,7 +907,7 @@ export function SettingsPage({
               </div>
             )}
 
-            <div className="flex items-center justify-between pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
               <Button type="button" variant="secondary" onClick={sendTestEmail}>
                 <Mail className="h-4 w-4" /> Send test email
               </Button>
@@ -751,7 +959,7 @@ export function CommandPalette({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 pt-24 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-3 pt-8 sm:p-4 sm:pt-24" onClick={onClose}>
       <div
         className="w-full max-w-[560px] overflow-hidden rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}

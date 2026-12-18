@@ -55,6 +55,61 @@ authRoutes.get('/me', async (c) => {
   return c.json({ user, passkeys: passkeys.results });
 });
 
+authRoutes.patch('/me', requireAuth, async (c) => {
+  const user = c.get('user')!;
+  const body = await c.req.json().catch(() => ({}));
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name || name.length > 100) {
+    return c.json({ error: 'Name must be between 1 and 100 characters' }, 400);
+  }
+  await c.env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(name, user.id).run();
+  return c.json({ user: { ...user, name } });
+});
+
+authRoutes.post('/me/avatar', requireAuth, async (c) => {
+  const user = c.get('user')!;
+  const form = await c.req.formData();
+  const file = form.get('file') as unknown;
+  if (!file || typeof file === 'string' || !('arrayBuffer' in (file as File))) {
+    return c.json({ error: 'Image file is required' }, 400);
+  }
+  const uploaded = file as File;
+  if (!uploaded.type.startsWith('image/')) {
+    return c.json({ error: 'Only image files are allowed' }, 400);
+  }
+  if (uploaded.size > 5 * 1024 * 1024) {
+    return c.json({ error: 'Profile photo must be 5 MB or smaller' }, 413);
+  }
+
+  const r2Key = `avatars/${user.id}/${Date.now()}`;
+  await c.env.BUCKET.put(r2Key, await uploaded.arrayBuffer(), {
+    httpMetadata: { contentType: uploaded.type || 'image/png' },
+  });
+  await c.env.DB.prepare('UPDATE users SET avatar_key = ? WHERE id = ?').bind(r2Key, user.id).run();
+  return c.json({
+    ok: true,
+    avatarKey: r2Key,
+    avatarUrl: `/api/auth/avatar/${user.id}?v=${encodeURIComponent(r2Key)}`,
+  });
+});
+
+authRoutes.get('/avatar/:userId', requireAuth, async (c) => {
+  const row = await c.env.DB.prepare('SELECT avatar_key FROM users WHERE id = ?')
+    .bind(c.req.param('userId'))
+    .first<{ avatar_key: string | null }>();
+  if (!row?.avatar_key) return c.json({ error: 'Avatar not found' }, 404);
+
+  const obj = await c.env.BUCKET.get(row.avatar_key);
+  if (!obj) return c.json({ error: 'Avatar file missing' }, 404);
+
+  return new Response(obj.body, {
+    headers: {
+      'Content-Type': obj.httpMetadata?.contentType || 'image/png',
+      'Cache-Control': 'private, max-age=3600',
+    },
+  });
+});
+
 authRoutes.post('/logout', async (c) => {
   const token = getCookie(c, SESSION_COOKIE);
   if (token) {
@@ -80,9 +135,28 @@ authRoutes.post('/otp/request', async (c) => {
     return c.json({ error: 'Too many login requests. Please wait a few minutes.' }, 429);
   }
 
+  // Security: only registered users or emails with an active pending invitation can request OTP
+  const now = Date.now();
+  const existingUser = await c.env.DB.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+    .bind(email)
+    .first<{ id: string }>();
+  const pendingInvite = existingUser
+    ? null
+    : await c.env.DB.prepare(
+        'SELECT id FROM invitations WHERE LOWER(email) = LOWER(?) AND accepted_at IS NULL AND expires_at > ? LIMIT 1'
+      )
+        .bind(email, now)
+        .first<{ id: string }>();
+
+  if (!existingUser && !pendingInvite) {
+    return c.json(
+      { error: 'This email is not registered or invited. Please contact your workspace administrator.' },
+      403
+    );
+  }
+
   const code = generateOtpCode();
   const codeHash = await sha256Hex(`${email}:${code}`);
-  const now = Date.now();
   await c.env.DB.prepare(
     `INSERT INTO login_codes (id, email, code_hash, expires_at, attempts, created_at)
      VALUES (?, ?, ?, ?, 0, ?)`
@@ -127,11 +201,20 @@ authRoutes.post('/otp/verify', async (c) => {
 
   await c.env.DB.prepare('UPDATE login_codes SET used_at = ? WHERE id = ?').bind(Date.now(), otpRow.id).run();
 
-  let user = await c.env.DB.prepare('SELECT id, email, name, is_instance_admin FROM users WHERE email = ?')
+  let user = await c.env.DB.prepare('SELECT id, email, name, is_instance_admin FROM users WHERE LOWER(email) = LOWER(?)')
     .bind(email)
     .first<{ id: string; email: string; name: string; is_instance_admin: number }>();
 
   if (!user) {
+    const pendingInvite = await c.env.DB.prepare(
+      'SELECT id FROM invitations WHERE LOWER(email) = LOWER(?) AND accepted_at IS NULL AND expires_at > ? LIMIT 1'
+    )
+      .bind(email, Date.now())
+      .first<{ id: string }>();
+    if (!pendingInvite) {
+      return c.json({ error: 'This email is not registered or invited.' }, 403);
+    }
+
     const userId = newId('usr');
     const displayName = name || email.split('@')[0];
     const now = Date.now();
@@ -144,6 +227,10 @@ authRoutes.post('/otp/verify', async (c) => {
     user = { id: userId, email, name: displayName, is_instance_admin: 0 };
   }
 
+  // Automatically accept any pending non-expired workspace invitations for this email
+  const svc = new RencanaService(c.env);
+  const acceptedWorkspaces = await svc.acceptPendingInvitationsForEmail(user.email, user.id);
+
   await issueSession(c, user.id);
 
   const passkeyCount = await c.env.DB.prepare('SELECT COUNT(*) as cnt FROM passkeys WHERE user_id = ?')
@@ -153,7 +240,154 @@ authRoutes.post('/otp/verify', async (c) => {
   return c.json({
     ok: true,
     user: { id: user.id, email: user.email, name: user.name, isInstanceAdmin: Boolean(user.is_instance_admin) },
+    acceptedWorkspaces,
     shouldPromptPasskey: (passkeyCount?.cnt ?? 0) === 0,
+  });
+});
+
+// --- Invite Onboarding with Direct Passkey Creation ---
+
+authRoutes.get('/invite/:token', async (c) => {
+  const svc = new RencanaService(c.env);
+  const inv = await svc.getInvitationByToken(c.req.param('token'));
+  if (!inv) return c.json({ error: 'Invitation not found' }, 404);
+  if (inv.accepted_at) return c.json({ error: 'Invitation has already been accepted', alreadyAccepted: true }, 410);
+  if (inv.expires_at < Date.now()) return c.json({ error: 'Invitation has expired', expired: true }, 410);
+
+  return c.json({
+    invitation: {
+      email: inv.email,
+      role: inv.role,
+      workspaceId: inv.workspace_id,
+      workspaceName: inv.workspace_name,
+      projects: inv.projects,
+      expiresAt: inv.expires_at,
+    },
+  });
+});
+
+authRoutes.post('/invite/:token/passkey/options', async (c) => {
+  const svc = new RencanaService(c.env);
+  const inv = await svc.getInvitationByToken(c.req.param('token'));
+  if (!inv) return c.json({ error: 'Invitation not found' }, 404);
+  if (inv.accepted_at) return c.json({ error: 'Invitation has already been accepted' }, 410);
+  if (inv.expires_at < Date.now()) return c.json({ error: 'Invitation has expired' }, 410);
+
+  const body = await c.req.json().catch(() => ({}));
+  const displayName =
+    typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : inv.email.split('@')[0];
+
+  const existingUser = await c.env.DB.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+    .bind(inv.email)
+    .first<{ id: string }>();
+  const existingPasskeys = existingUser
+    ? (
+        await c.env.DB.prepare('SELECT credential_id FROM passkeys WHERE user_id = ?')
+          .bind(existingUser.id)
+          .all<{ credential_id: string }>()
+      ).results
+    : [];
+
+  const { rpName, rpID } = getRpConfig(c);
+  const options = await generateRegistrationOptions({
+    rpName,
+    rpID,
+    userName: inv.email,
+    userDisplayName: displayName,
+    attestationType: 'none',
+    excludeCredentials: existingPasskeys.map((p) => ({ id: p.credential_id })),
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+  });
+
+  await c.env.DB.prepare(
+    `INSERT INTO webauthn_challenges (id, user_id, email, challenge, type, expires_at)
+     VALUES (?, ?, ?, ?, 'invite_registration', ?)`
+  )
+    .bind(newId('wch'), existingUser?.id ?? null, inv.email.toLowerCase(), options.challenge, Date.now() + 5 * 60_000)
+    .run();
+
+  return c.json(options);
+});
+
+authRoutes.post('/invite/:token/passkey/verify', async (c) => {
+  const rawToken = c.req.param('token');
+  const svc = new RencanaService(c.env);
+  const inv = await svc.getInvitationByToken(rawToken);
+  if (!inv) return c.json({ error: 'Invitation not found' }, 404);
+  if (inv.accepted_at) return c.json({ error: 'Invitation has already been accepted' }, 410);
+  if (inv.expires_at < Date.now()) return c.json({ error: 'Invitation has expired' }, 410);
+
+  const { rpID, origin } = getRpConfig(c);
+  const body = await c.req.json().catch(() => ({}));
+  const displayName =
+    typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 100) : inv.email.split('@')[0];
+  const deviceName = typeof body.deviceName === 'string' && body.deviceName.trim() ? body.deviceName.trim() : 'Passkey';
+
+  const chRow = await c.env.DB.prepare(
+    `SELECT * FROM webauthn_challenges
+     WHERE LOWER(email) = LOWER(?) AND type = 'invite_registration' AND expires_at > ?
+     ORDER BY expires_at DESC LIMIT 1`
+  )
+    .bind(inv.email, Date.now())
+    .first<{ id: string; challenge: string }>();
+
+  if (!chRow) return c.json({ error: 'Registration challenge expired. Please try again.' }, 400);
+
+  const verification = await verifyRegistrationResponse({
+    response: body.response ?? body,
+    expectedChallenge: chRow.challenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID,
+  });
+
+  if (!verification.verified || !verification.registrationInfo) {
+    return c.json({ error: 'Passkey verification failed' }, 400);
+  }
+
+  let user = await c.env.DB.prepare('SELECT id, email, name, is_instance_admin FROM users WHERE LOWER(email) = LOWER(?)')
+    .bind(inv.email)
+    .first<{ id: string; email: string; name: string; is_instance_admin: number }>();
+
+  if (!user) {
+    const userId = newId('usr');
+    await c.env.DB.prepare(
+      `INSERT INTO users (id, email, name, locale, is_instance_admin, is_agent, created_at)
+       VALUES (?, ?, ?, 'en', 0, 0, ?)`
+    )
+      .bind(userId, inv.email.toLowerCase(), displayName, Date.now())
+      .run();
+    user = { id: userId, email: inv.email.toLowerCase(), name: displayName, is_instance_admin: 0 };
+  }
+
+  const { credential } = verification.registrationInfo;
+  const pubKeyBase64 = btoa(String.fromCharCode(...credential.publicKey));
+  await c.env.DB.prepare(
+    `INSERT INTO passkeys (id, user_id, credential_id, public_key, counter, transports, device_name, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  )
+    .bind(
+      newId('pk'),
+      user.id,
+      credential.id,
+      pubKeyBase64,
+      credential.counter,
+      JSON.stringify(credential.transports || []),
+      deviceName,
+      Date.now()
+    )
+    .run();
+
+  await c.env.DB.prepare('DELETE FROM webauthn_challenges WHERE id = ?').bind(chRow.id).run();
+
+  // Accept the invitation -> transitions member from Pending to Active and grants selected project access
+  const accepted = await svc.acceptInvitation(rawToken, user.id);
+  await issueSession(c, user.id);
+
+  return c.json({
+    ok: true,
+    workspaceId: accepted.workspaceId,
+    role: accepted.role,
+    user: { id: user.id, email: user.email, name: user.name, isInstanceAdmin: Boolean(user.is_instance_admin) },
   });
 });
 

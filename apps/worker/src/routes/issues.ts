@@ -14,9 +14,13 @@ export const issueRoutes = new Hono<AppEnv>();
 
 // List issues in a project (supports Kanban, Table, Timeline, Calendar filters)
 issueRoutes.get('/:wsId/projects/:projId/issues', requireWorkspaceRole(), async (c) => {
+  const wsId = c.req.param('wsId');
+  const projId = c.req.param('projId');
   const svc = new RencanaService(c.env);
+  const allowed = await svc.canAccessProject(wsId, projId, c.get('user')!.id, c.get('workspaceRole')!);
+  if (!allowed) return c.json({ error: 'You do not have access to this project' }, 403);
   const q = c.req.query();
-  const issues = await svc.listIssues(c.req.param('wsId'), c.req.param('projId'), {
+  const issues = await svc.listIssues(wsId, projId, {
     stateId: q.stateId || undefined,
     priority: q.priority || undefined,
     assigneeId: q.assigneeId || undefined,
@@ -32,15 +36,19 @@ issueRoutes.get('/:wsId/projects/:projId/issues', requireWorkspaceRole(), async 
 
 // Create issue
 issueRoutes.post('/:wsId/projects/:projId/issues', requireWorkspaceRole(['owner', 'admin', 'member', 'agent']), async (c) => {
+  const wsId = c.req.param('wsId');
+  const projId = c.req.param('projId');
   const body = await c.req.json().catch(() => ({}));
   const parsed = createIssueSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'Invalid issue payload', details: parsed.error.flatten() }, 400);
 
   const svc = new RencanaService(c.env);
+  const allowed = await svc.canAccessProject(wsId, projId, c.get('user')!.id, c.get('workspaceRole')!);
+  if (!allowed) return c.json({ error: 'You do not have access to this project' }, 403);
   try {
     const issue = await svc.createIssue({
-      workspaceId: c.req.param('wsId'),
-      projectId: c.req.param('projId'),
+      workspaceId: wsId,
+      projectId: projId,
       ...parsed.data,
       actorId: c.get('user')!.id,
     });
@@ -67,22 +75,45 @@ issueRoutes.post('/:wsId/projects/:projId/issues/bulk', requireWorkspaceRole(['o
   return c.json({ updated, count: updated.length });
 });
 
-// Global search across workspace issues
+// Global search across workspace issues (scoped by project access for member/guest)
 issueRoutes.get('/:wsId/search', requireWorkspaceRole(), async (c) => {
   const wsId = c.req.param('wsId');
+  const user = c.get('user')!;
+  const role = c.get('workspaceRole')!;
   const term = (c.req.query('q') || '').trim();
   if (!term) return c.json({ issues: [] });
   const like = `%${term}%`;
-  const { results } = await c.env.DB.prepare(
-    `SELECT i.id, i.project_id, i.number, i.title, i.priority, p.key as project_key, s.name as state_name, s.color as state_color
-     FROM issues i
-     JOIN projects p ON p.id = i.project_id
-     JOIN states s ON s.id = i.state_id
-     WHERE i.workspace_id = ? AND (i.title LIKE ? OR i.description LIKE ? OR (p.key || '-' || i.number) LIKE ?)
-     ORDER BY i.updated_at DESC LIMIT 30`
-  )
-    .bind(wsId, like, like, like)
-    .all();
+
+  const isPrivileged = role === 'owner' || role === 'admin';
+  let restrictByProject = !isPrivileged;
+  if (role === 'agent') {
+    const anyAssigned = await c.env.DB.prepare(
+      'SELECT 1 as ok FROM project_members WHERE workspace_id = ? AND user_id = ? LIMIT 1'
+    )
+      .bind(wsId, user.id)
+      .first<{ ok: number }>();
+    if (!anyAssigned) restrictByProject = false;
+  }
+
+  const sql = restrictByProject
+    ? `SELECT i.id, i.project_id, i.number, i.title, i.priority, p.key as project_key, s.name as state_name, s.color as state_color
+       FROM issues i
+       JOIN projects p ON p.id = i.project_id
+       JOIN states s ON s.id = i.state_id
+       JOIN project_members pm ON pm.project_id = i.project_id AND pm.workspace_id = i.workspace_id AND pm.user_id = ?
+       WHERE i.workspace_id = ? AND (i.title LIKE ? OR i.description LIKE ? OR (p.key || '-' || i.number) LIKE ?)
+       ORDER BY i.updated_at DESC LIMIT 30`
+    : `SELECT i.id, i.project_id, i.number, i.title, i.priority, p.key as project_key, s.name as state_name, s.color as state_color
+       FROM issues i
+       JOIN projects p ON p.id = i.project_id
+       JOIN states s ON s.id = i.state_id
+       WHERE i.workspace_id = ? AND (i.title LIKE ? OR i.description LIKE ? OR (p.key || '-' || i.number) LIKE ?)
+       ORDER BY i.updated_at DESC LIMIT 30`;
+
+  const stmt = restrictByProject
+    ? c.env.DB.prepare(sql).bind(user.id, wsId, like, like, like)
+    : c.env.DB.prepare(sql).bind(wsId, like, like, like);
+  const { results } = await stmt.all();
 
   return c.json({
     issues: results.map((r: Record<string, unknown>) => ({ ...r, issue_key: `${r.project_key}-${r.number}` })),
@@ -91,28 +122,60 @@ issueRoutes.get('/:wsId/search', requireWorkspaceRole(), async (c) => {
 
 // Get single issue by ID
 issueRoutes.get('/:wsId/issues/:issueId', requireWorkspaceRole(), async (c) => {
+  const wsId = c.req.param('wsId');
   const svc = new RencanaService(c.env);
-  const issue = await svc.getIssue(c.req.param('wsId'), c.req.param('issueId'));
+  const issue = await svc.getIssue(wsId, c.req.param('issueId'));
   if (!issue) return c.json({ error: 'Issue not found' }, 404);
+  const allowed = await svc.canAccessProject(
+    wsId,
+    String((issue as Record<string, unknown>).project_id),
+    c.get('user')!.id,
+    c.get('workspaceRole')!
+  );
+  if (!allowed) return c.json({ error: 'You do not have access to this project' }, 403);
   return c.json({ issue });
 });
 
 // Update issue
 issueRoutes.patch('/:wsId/issues/:issueId', requireWorkspaceRole(['owner', 'admin', 'member', 'agent']), async (c) => {
+  const wsId = c.req.param('wsId');
+  const issueId = c.req.param('issueId');
   const body = await c.req.json().catch(() => ({}));
   const parsed = updateIssueSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'Invalid update payload', details: parsed.error.flatten() }, 400);
 
   const svc = new RencanaService(c.env);
-  const issue = await svc.updateIssue(c.req.param('wsId'), c.req.param('issueId'), parsed.data, c.get('user')!.id);
+  const existing = await svc.getIssue(wsId, issueId);
+  if (!existing) return c.json({ error: 'Issue not found' }, 404);
+  const allowed = await svc.canAccessProject(
+    wsId,
+    String((existing as Record<string, unknown>).project_id),
+    c.get('user')!.id,
+    c.get('workspaceRole')!
+  );
+  if (!allowed) return c.json({ error: 'You do not have access to this project' }, 403);
+
+  const issue = await svc.updateIssue(wsId, issueId, parsed.data, c.get('user')!.id);
   if (!issue) return c.json({ error: 'Issue not found' }, 404);
   return c.json({ issue });
 });
 
 // Delete issue
 issueRoutes.delete('/:wsId/issues/:issueId', requireWorkspaceRole(['owner', 'admin', 'member']), async (c) => {
+  const wsId = c.req.param('wsId');
+  const issueId = c.req.param('issueId');
   const svc = new RencanaService(c.env);
-  const ok = await svc.deleteIssue(c.req.param('wsId'), c.req.param('issueId'), c.get('user')!.id);
+  const existing = await svc.getIssue(wsId, issueId);
+  if (!existing) return c.json({ error: 'Issue not found' }, 404);
+  const allowed = await svc.canAccessProject(
+    wsId,
+    String((existing as Record<string, unknown>).project_id),
+    c.get('user')!.id,
+    c.get('workspaceRole')!
+  );
+  if (!allowed) return c.json({ error: 'You do not have access to this project' }, 403);
+
+  const ok = await svc.deleteIssue(wsId, issueId, c.get('user')!.id);
   if (!ok) return c.json({ error: 'Issue not found' }, 404);
   return c.json({ ok: true });
 });

@@ -67,7 +67,7 @@ export default {
     const now = Date.now();
     const tomorrow = now + 86_400_000;
     const { results } = await env.DB.prepare(
-      `SELECT i.id, i.workspace_id, i.title, i.assignee_id, i.due_date, p.key as project_key, i.number
+      `SELECT i.id, i.workspace_id, i.project_id, i.title, i.assignee_id, i.due_date, p.key as project_key, i.number
        FROM issues i
        JOIN projects p ON p.id = i.project_id
        JOIN states s ON s.id = i.state_id
@@ -88,7 +88,7 @@ export default {
           ntfId,
           row.workspace_id,
           row.assignee_id,
-          JSON.stringify({ issueId: row.id, issueKey: `${row.project_key}-${row.number}`, title: row.title }),
+          JSON.stringify({ issueId: row.id, projectId: row.project_id, issueKey: `${row.project_key}-${row.number}`, title: row.title }),
           now
         )
         .run();

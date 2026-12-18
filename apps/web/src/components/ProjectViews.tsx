@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PRIORITY_META, type Priority } from '@rencana/shared';
 import { Plus } from 'lucide-react';
-import { formatShortDate } from '../lib/api';
+import { avatarUrlFor, formatShortDate } from '../lib/api';
 import { Avatar, Button, Chip, Modal, StateDot } from './ui';
 import { RichTextEditor } from './RichText';
 
@@ -26,6 +26,7 @@ export interface IssueItem {
   assignee_id: string | null;
   assignee_name: string | null;
   assignee_is_agent: number | null;
+  assignee_avatar_key?: string | null;
   delegate_id: string | null;
   delegate_name: string | null;
   start_date: number | null;
@@ -40,6 +41,7 @@ export interface MemberItem {
   email: string;
   role: string;
   is_agent: number;
+  avatar_key?: string | null;
   timezone: string;
   joined_at: number;
 }
@@ -127,7 +129,7 @@ export function KanbanView({
   }
 
   return (
-    <div className="rencana-view-enter flex flex-1 gap-3.5 overflow-x-auto px-6 pb-6 pt-2">
+    <div className="rencana-view-enter flex flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-3 pb-4 pt-1 sm:gap-3.5 sm:px-6 sm:pb-6 sm:pt-2 md:snap-none">
       {visibleStates.map((st) => {
         const colIssues = issues
           .filter((i) => i.state_id === st.id)
@@ -155,7 +157,7 @@ export function KanbanView({
               setDropTarget(null);
               if (id) handleDrop(id, st.id, target.targetIssueId, target.placement);
             }}
-            className={`flex w-[292px] shrink-0 flex-col gap-2.5 rounded-[24px] bg-[var(--bg-subtle)] p-3.5 transition ${
+            className={`flex w-[84vw] max-w-[300px] shrink-0 snap-center flex-col gap-2.5 rounded-[22px] bg-[var(--bg-subtle)] p-3 transition sm:w-[292px] sm:rounded-[24px] sm:p-3.5 ${
               isColOver ? 'ring-2 ring-[var(--accent-soft)]' : ''
             }`}
           >
@@ -234,7 +236,12 @@ export function KanbanView({
                         <div className="flex items-center gap-1">
                           {iss.delegate_name && <Avatar name={iss.delegate_name} isAgent size={22} />}
                           {iss.assignee_name && (
-                            <Avatar name={iss.assignee_name} isAgent={Boolean(iss.assignee_is_agent)} size={24} />
+                            <Avatar
+                              name={iss.assignee_name}
+                              isAgent={Boolean(iss.assignee_is_agent)}
+                              avatarUrl={avatarUrlFor(iss.assignee_id, iss.assignee_avatar_key)}
+                              size={24}
+                            />
                           )}
                         </div>
                       </div>
@@ -289,7 +296,7 @@ export function TableView({
   onQuickCreate: (stateId: string) => void;
 }) {
   return (
-    <div className="flex-1 overflow-auto px-6 pb-6 pt-2">
+    <div className="flex-1 overflow-auto px-3 pb-4 pt-1 sm:px-6 sm:pb-6 sm:pt-2">
       <div className="min-w-[820px]">
         <div className="grid grid-cols-[90px_1fr_130px_130px_90px_90px_140px] items-center rounded-[12px] bg-[var(--bg-subtle)] px-4 py-2 text-xs font-semibold text-[var(--text-secondary)]">
           <span>ID</span>
@@ -351,7 +358,12 @@ export function TableView({
                         <div className="flex items-center gap-2">
                           {iss.assignee_name ? (
                             <>
-                              <Avatar name={iss.assignee_name} isAgent={Boolean(iss.assignee_is_agent)} size={22} />
+                              <Avatar
+                                name={iss.assignee_name}
+                                isAgent={Boolean(iss.assignee_is_agent)}
+                                avatarUrl={avatarUrlFor(iss.assignee_id, iss.assignee_avatar_key)}
+                                size={22}
+                              />
                               <span className="truncate text-xs text-[var(--text-body)]">{iss.assignee_name}</span>
                             </>
                           ) : (
@@ -396,7 +408,7 @@ export function TimelineView({
   const originMs = now - Math.floor(spanDays * 0.25) * dayMs;
 
   return (
-    <div className="flex flex-1 flex-col gap-3 overflow-auto px-6 pb-6 pt-2">
+    <div className="flex flex-1 flex-col gap-3 overflow-auto px-3 pb-4 pt-1 sm:px-6 sm:pb-6 sm:pt-2">
       <div className="flex items-center justify-between rounded-[14px] bg-[var(--bg-subtle)] px-4 py-2">
         <span className="text-[13px] font-semibold">
           {new Date(originMs).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
@@ -527,9 +539,9 @@ export function CalendarView({
   }
 
   return (
-    <div className="grid flex-1 grid-cols-1 gap-4 overflow-auto px-6 pb-6 pt-2 lg:grid-cols-[1fr_272px]">
+    <div className="grid flex-1 grid-cols-1 gap-4 overflow-auto px-3 pb-4 pt-1 sm:px-6 sm:pb-6 sm:pt-2 lg:grid-cols-[1fr_272px]">
       <div className="overflow-hidden rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)]">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3 sm:px-5">
           <h3 className="font-semibold">
             {today.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
           </h3>
@@ -537,47 +549,51 @@ export function CalendarView({
             Month
           </span>
         </div>
-        <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)]">
-          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-            <div key={d} className="px-2.5 py-2">
-              {d}
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7">
-          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
-            const isToday = day === today.getDate();
-            const dayIssues = byDay.get(day) || [];
-            return (
-              <div
-                key={day}
-                className={`min-h-[108px] border-b border-r border-[var(--border-subtle)] p-2 ${
-                  isToday ? 'bg-orange-50/70 dark:bg-orange-950/20' : ''
-                }`}
-              >
-                <span
-                  className={`inline-grid h-6 w-6 place-items-center rounded-full text-xs ${
-                    isToday ? 'bg-[var(--accent-primary)] font-semibold text-white' : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {day}
-                </span>
-                <div className="mt-1.5 space-y-1">
-                  {dayIssues.map((iss) => (
-                    <button
-                      key={iss.id}
-                      type="button"
-                      onClick={() => onSelectIssue(iss.id)}
-                      className="flex w-full items-center gap-1.5 rounded-[8px] bg-[var(--bg-canvas)] px-2 py-1 text-left text-[11px] font-semibold hover:bg-[var(--bg-muted)] cursor-pointer"
-                    >
-                      <span style={{ background: iss.state_color }} className="h-2 w-2 shrink-0 rounded-full" />
-                      <span className="truncate">{iss.issue_key}</span>
-                    </button>
-                  ))}
+        <div className="overflow-x-auto">
+          <div className="min-w-[540px]">
+            <div className="grid grid-cols-7 border-b border-[var(--border-subtle)] text-xs font-semibold text-[var(--text-secondary)]">
+              {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+                <div key={d} className="px-2.5 py-2">
+                  {d}
                 </div>
-              </div>
-            );
-          })}
+              ))}
+            </div>
+            <div className="grid grid-cols-7">
+              {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+                const isToday = day === today.getDate();
+                const dayIssues = byDay.get(day) || [];
+                return (
+                  <div
+                    key={day}
+                    className={`min-h-[92px] border-b border-r border-[var(--border-subtle)] p-2 sm:min-h-[108px] ${
+                      isToday ? 'bg-orange-50/70 dark:bg-orange-950/20' : ''
+                    }`}
+                  >
+                    <span
+                      className={`inline-grid h-6 w-6 place-items-center rounded-full text-xs ${
+                        isToday ? 'bg-[var(--accent-primary)] font-semibold text-white' : 'text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {day}
+                    </span>
+                    <div className="mt-1.5 space-y-1">
+                      {dayIssues.map((iss) => (
+                        <button
+                          key={iss.id}
+                          type="button"
+                          onClick={() => onSelectIssue(iss.id)}
+                          className="flex w-full items-center gap-1.5 rounded-[8px] bg-[var(--bg-canvas)] px-2 py-1 text-left text-[11px] font-semibold hover:bg-[var(--bg-muted)] cursor-pointer"
+                        >
+                          <span style={{ background: iss.state_color }} className="h-2 w-2 shrink-0 rounded-full" />
+                          <span className="truncate">{iss.issue_key}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -742,7 +758,7 @@ export function CreateIssueModal({
           />
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-4">
+        <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 sm:flex-row sm:items-center sm:justify-between">
           <label className="inline-flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
             <input
               type="checkbox"
@@ -752,12 +768,12 @@ export function CreateIssueModal({
             />
             Create another after saving
           </label>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={saving}>
-              {saving ? 'Creating...' : 'Create Issue'}
+              {saving ? 'Creating...' : 'Create Task'}
             </Button>
           </div>
         </div>

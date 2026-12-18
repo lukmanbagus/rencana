@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { KeyRound, Mail, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
@@ -127,9 +127,168 @@ export function SetupWizard({ onComplete }: { onComplete: () => void }) {
   );
 }
 
-export function LoginFlow({ onAuthenticated }: { onAuthenticated: () => void }) {
+export function InviteAcceptScreen({
+  token,
+  onAccepted,
+  onFallbackLogin,
+}: {
+  token: string;
+  onAccepted: (workspaceId: string) => void;
+  onFallbackLogin: (email?: string) => void;
+}) {
+  const [loadingInfo, setLoadingInfo] = useState(true);
+  const [invite, setInvite] = useState<{
+    email: string;
+    role: string;
+    workspaceId: string;
+    workspaceName: string;
+    projects: Array<{ id: string; name: string; color: string }>;
+  } | null>(null);
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingInfo(true);
+    setError('');
+    api<{ invitation: any }>(`/api/auth/invite/${encodeURIComponent(token)}`)
+      .then((res) => {
+        if (cancelled) return;
+        setInvite(res.invitation);
+        setName(res.invitation.email.split('@')[0]);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Invitation is invalid or expired');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInfo(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
+  async function createPasskeyAndJoin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!invite) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      const options = await api(`/api/auth/invite/${encodeURIComponent(token)}/passkey/options`, {
+        method: 'POST',
+        body: JSON.stringify({ name: name.trim() || invite.email.split('@')[0] }),
+      });
+      const attResp = await startRegistration({ optionsJSON: options });
+      const res = await api<{ workspaceId: string }>(`/api/auth/invite/${encodeURIComponent(token)}/passkey/verify`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: name.trim() || invite.email.split('@')[0],
+          deviceName: navigator.platform || 'This Device',
+          response: attResp,
+        }),
+      });
+      onAccepted(res.workspaceId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create passkey. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-4">
+      <div className="w-full max-w-[440px] rounded-[28px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 shadow-xl">
+        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-[16px] bg-orange-50 text-[var(--accent-primary)]">
+          <ShieldCheck className="h-6 w-6" />
+        </div>
+
+        {loadingInfo ? (
+          <p className="py-6 text-center text-sm text-[var(--text-secondary)]">Checking invitation...</p>
+        ) : !invite ? (
+          <div className="text-center">
+            <h1 className="text-xl font-semibold">Invitation unavailable</h1>
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">{error || 'This invitation link is no longer valid.'}</p>
+            <Button variant="primary" onClick={() => onFallbackLogin()} className="mt-6 w-full py-2.5">
+              Go to Sign in
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={createPasskeyAndJoin}>
+            <h1 className="text-center text-xl font-semibold">Join {invite.workspaceName}</h1>
+            <p className="mt-1 text-center text-xs text-[var(--text-secondary)]">
+              Create a Passkey to activate your account as <strong className="text-[var(--text-primary)]">{invite.role}</strong>.
+            </p>
+
+            <div className="mt-4 rounded-[14px] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs">
+              <div className="text-[var(--text-secondary)]">Invited email</div>
+              <div className="mt-0.5 font-semibold text-[var(--text-primary)]">{invite.email}</div>
+              {invite.projects.length > 0 && (
+                <div className="mt-2 border-t border-[var(--border-subtle)] pt-2">
+                  <div className="mb-1 text-[var(--text-secondary)]">Project access</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {invite.projects.map((p) => (
+                      <span
+                        key={p.id}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] font-medium"
+                      >
+                        <span style={{ background: p.color || '#FF6B1A' }} className="h-2 w-2 rounded-full" />
+                        {p.name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {error && (
+              <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {error}
+              </div>
+            )}
+
+            <div className="mt-4">
+              <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">Your name</label>
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Full name"
+                className="w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-primary)]"
+              />
+            </div>
+
+            <Button type="submit" variant="primary" disabled={submitting} className="mt-5 w-full py-2.5">
+              <KeyRound className="h-4 w-4" />
+              {submitting ? 'Creating Passkey...' : 'Create Passkey & Join Workspace'}
+            </Button>
+
+            <button
+              type="button"
+              onClick={() => onFallbackLogin(invite.email)}
+              className="mt-4 block w-full text-center text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              Device doesn&apos;t support Passkey? Sign in with Email OTP
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function LoginFlow({
+  onAuthenticated,
+  hasInvite,
+  defaultEmail,
+}: {
+  onAuthenticated: () => void;
+  hasInvite?: boolean;
+  defaultEmail?: string;
+}) {
   const [step, setStep] = useState<'email' | 'otp' | 'passkey'>('email');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(defaultEmail || '');
   const [code, setCode] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -222,6 +381,12 @@ export function LoginFlow({ onAuthenticated }: { onAuthenticated: () => void }) 
             <p className="mt-1 text-center text-xs text-[var(--text-secondary)]">
               Passwordless · sign in with Email OTP or Passkey
             </p>
+
+            {hasInvite && (
+              <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-center text-xs font-medium text-orange-900 dark:border-orange-900/50 dark:bg-orange-950/40 dark:text-orange-200">
+                You&apos;ve been invited to join a workspace. Sign in with your invited email to accept.
+              </div>
+            )}
 
             {error && (
               <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">

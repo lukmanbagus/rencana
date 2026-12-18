@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PRIORITY_META, type Priority } from '@rencana/shared';
 import { ArrowLeft, Paperclip, Pencil, Plus, Send, Trash2 } from 'lucide-react';
-import { api, formatShortDate } from '../lib/api';
-import { Avatar, Button, Chip } from './ui';
+import { api, avatarUrlFor, formatShortDate } from '../lib/api';
+import { Avatar, Button, Chip, StateDot } from './ui';
 import { RichTextEditor, RichTextViewer } from './RichText';
 import type { MemberItem, StateItem } from './ProjectViews';
 
@@ -145,39 +145,41 @@ export function IssueDetailView({
   }
 
   const doneSubs = (issue.subtasks || []).filter((s: any) => s.state_category === 'completed').length;
+  const currentState = states.find((s) => s.id === issue.state_id);
+  const currentPriorityMeta = PRIORITY_META[issue.priority as Priority] || PRIORITY_META.none;
 
   return (
     <div className="rencana-view-enter flex flex-1 flex-col overflow-hidden">
       {/* Header */}
-      <div className="flex h-16 items-center gap-3 px-6">
+      <div className="flex items-center gap-2 px-4 py-2.5 sm:h-16 sm:gap-3 sm:px-6">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-muted)] active:scale-[0.98] transition cursor-pointer"
+          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-muted)] active:scale-[0.98] transition cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
-        <span className="text-sm text-[var(--text-secondary)]">{issue.project_name} / Work items /</span>
-        <span className="font-mono-code text-xs text-[var(--text-secondary)]">{issue.issue_key}</span>
-        <div className="ml-auto flex items-center gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition">
+        <span className="hidden truncate text-sm text-[var(--text-secondary)] sm:inline">{issue.project_name} / Work items /</span>
+        <span className="font-mono-code shrink-0 text-xs text-[var(--text-secondary)]">{issue.issue_key}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition sm:px-3.5">
             <Paperclip className="h-3.5 w-3.5" />
-            {uploading ? 'Uploading...' : 'Attach file'}
+            <span className="hidden sm:inline">{uploading ? 'Uploading...' : 'Attach file'}</span>
             <input type="file" className="hidden" onChange={uploadFile} />
           </label>
-          <Button variant="ghost" onClick={handleDelete} aria-label="Delete issue">
+          <Button variant="ghost" className="px-2.5 py-2" onClick={handleDelete} aria-label="Delete issue">
             <Trash2 className="h-4 w-4 text-red-500" />
           </Button>
         </div>
       </div>
 
       {/* Two-column body */}
-      <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto px-6 pb-6 lg:grid-cols-[1fr_320px]">
-        <div className="flex flex-col gap-5 px-2">
+      <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto px-4 pb-6 sm:px-6 lg:grid-cols-[1fr_320px]">
+        <div className="flex flex-col gap-5 sm:px-2">
           {/* Title & Editable Rich Text Description */}
           <div>
             {editingTitle ? (
-              <form onSubmit={saveTitle} className="flex items-center gap-2">
+              <form onSubmit={saveTitle} className="flex flex-col gap-2 sm:flex-row sm:items-center">
                 <input
                   autoFocus
                   value={titleDraft}
@@ -187,24 +189,26 @@ export function IssueDetailView({
                   }}
                   maxLength={300}
                   aria-label="Work item title"
-                  className="min-w-0 flex-1 rounded-[14px] border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1.5 text-2xl font-semibold leading-8 text-[var(--text-primary)] outline-none"
+                  className="min-w-0 flex-1 rounded-[14px] border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1.5 text-xl font-semibold leading-7 text-[var(--text-primary)] outline-none sm:text-2xl sm:leading-8"
                 />
-                <Button type="button" variant="secondary" className="py-1.5 text-xs" onClick={() => setEditingTitle(false)}>
-                  Cancel
-                </Button>
-                <Button type="submit" variant="primary" className="py-1.5 text-xs" disabled={!titleDraft.trim()}>
-                  Save
-                </Button>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="secondary" className="py-1.5 text-xs" onClick={() => setEditingTitle(false)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" variant="primary" className="py-1.5 text-xs" disabled={!titleDraft.trim()}>
+                    Save
+                  </Button>
+                </div>
               </form>
             ) : (
-              <div className="group flex items-start justify-between gap-3 rounded-[14px] px-3 py-1.5 -mx-3 hover:bg-[var(--bg-subtle)]/50 transition">
+              <div className="group flex items-start justify-between gap-2 rounded-[14px] px-2 py-1.5 -mx-2 hover:bg-[var(--bg-subtle)]/50 transition sm:gap-3 sm:px-3 sm:-mx-3">
                 <h1
                   onClick={() => {
                     setTitleDraft(issue.title || '');
                     setEditingTitle(true);
                   }}
                   title="Click to edit title"
-                  className="min-w-0 flex-1 cursor-pointer text-2xl font-semibold leading-8 text-[var(--text-primary)]"
+                  className="min-w-0 flex-1 cursor-pointer text-xl font-semibold leading-7 text-[var(--text-primary)] sm:text-2xl sm:leading-8"
                 >
                   {issue.title}
                 </h1>
@@ -214,7 +218,7 @@ export function IssueDetailView({
                     setTitleDraft(issue.title || '');
                     setEditingTitle(true);
                   }}
-                  className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-100 hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer md:opacity-0 md:group-hover:opacity-100"
                 >
                   <Pencil className="h-3 w-3" /> Edit
                 </button>
@@ -266,7 +270,7 @@ export function IssueDetailView({
                       setDescDraft(issue.description || '');
                       setEditingDesc(true);
                     }}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-100 hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer md:opacity-0 md:group-hover:opacity-100"
                   >
                     <Pencil className="h-3 w-3" /> Edit
                   </button>
@@ -354,7 +358,7 @@ export function IssueDetailView({
           </div>
 
           {/* Activity Tabs */}
-          <div className="flex gap-5 border-b border-[var(--border-default)]">
+          <div className="flex gap-4 overflow-x-auto whitespace-nowrap border-b border-[var(--border-default)] sm:gap-5">
             {[
               ['comments', `Comments ${(issue.comments || []).length}`],
               ['activity', `Activity ${(issue.activity || []).length}`],
@@ -379,7 +383,12 @@ export function IssueDetailView({
             <div className="space-y-3">
               {(issue.comments || []).map((cm: any) => (
                 <div key={cm.id} className="group flex gap-2.5">
-                  <Avatar name={cm.author_name} isAgent={Boolean(cm.author_is_agent)} size={28} />
+                  <Avatar
+                    name={cm.author_name}
+                    isAgent={Boolean(cm.author_is_agent)}
+                    avatarUrl={avatarUrlFor(cm.author_id, cm.author_avatar_key)}
+                    size={28}
+                  />
                   <div className="flex-1 rounded-[18px] bg-[var(--bg-subtle)] px-4 py-3">
                     <div className="mb-1 flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
                       <div className="flex items-center gap-2">
@@ -388,7 +397,7 @@ export function IssueDetailView({
                         <span>· {formatShortDate(cm.created_at)}</span>
                         {cm.edited_at && <span className="italic text-[11px]">(edited)</span>}
                       </div>
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                      <div className="flex items-center gap-1 opacity-100 transition md:opacity-0 md:group-hover:opacity-100">
                         <button
                           type="button"
                           title="Edit comment"
@@ -420,6 +429,7 @@ export function IssueDetailView({
                           workspaceId={workspaceId}
                           issueId={issueId}
                           onImageUploaded={refreshIssue}
+                          mentionables={members}
                           footer={
                             <div className="ml-auto flex gap-2">
                               <Button variant="secondary" className="py-1 text-xs" onClick={() => setEditingCommentId(null)}>
@@ -446,6 +456,7 @@ export function IssueDetailView({
                 workspaceId={workspaceId}
                 issueId={issueId}
                 onImageUploaded={refreshIssue}
+                mentionables={members}
                 placeholder="Write a comment… type @ to mention or paste an image (R2)"
                 footer={
                   <>
@@ -500,35 +511,49 @@ export function IssueDetailView({
         </div>
 
         {/* Right 320px Properties Panel */}
-        <aside className="h-fit space-y-3.5 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-5">
+        <aside className="h-fit space-y-3.5 rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4 sm:rounded-[24px] sm:p-5">
           <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">State</span>
-            <select
-              value={issue.state_id}
-              onChange={(e) => patchIssue({ stateId: e.target.value })}
-              className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition cursor-pointer"
-            >
-              {states.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] pl-2.5 pr-3 py-1.5 shadow-2xs focus-within:border-[var(--accent-primary)] hover:border-[var(--text-muted)] transition">
+              <StateDot
+                category={currentState?.category || issue.state_category || 'unstarted'}
+                color={currentState?.color || issue.state_color || '#6B7280'}
+              />
+              <select
+                aria-label="Issue state"
+                value={issue.state_id}
+                onChange={(e) => patchIssue({ stateId: e.target.value })}
+                className="bg-transparent text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+              >
+                {states.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">Priority</span>
-            <select
-              value={issue.priority}
-              onChange={(e) => patchIssue({ priority: e.target.value as Priority })}
-              className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition cursor-pointer"
-            >
-              {Object.entries(PRIORITY_META).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] pl-2.5 pr-3 py-1.5 shadow-2xs focus-within:border-[var(--accent-primary)] hover:border-[var(--text-muted)] transition">
+              <span
+                style={{ background: currentPriorityMeta.color }}
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+              />
+              <select
+                aria-label="Issue priority"
+                value={issue.priority}
+                onChange={(e) => patchIssue({ priority: e.target.value as Priority })}
+                className="bg-transparent text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
+              >
+                {Object.entries(PRIORITY_META).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex items-center justify-between gap-2 text-[13px]">

@@ -26,6 +26,16 @@ workspaceRoutes.get('/', requireAuth, async (c) => {
 
 workspaceRoutes.post('/', requireAuth, async (c) => {
   const user = c.get('user')!;
+  if (!user.isInstanceAdmin) {
+    const adminRow = await c.env.DB.prepare(
+      `SELECT 1 as ok FROM workspace_members WHERE user_id = ? AND status = 'active' AND role IN ('owner', 'admin') LIMIT 1`
+    )
+      .bind(user.id)
+      .first<{ ok: number }>();
+    if (!adminRow) {
+      return c.json({ error: 'Members and guests cannot create new workspaces' }, 403);
+    }
+  }
   const body = await c.req.json().catch(() => ({}));
   const parsed = createWorkspaceSchema.safeParse(body);
   if (!parsed.success) return c.json({ error: 'Invalid workspace data', details: parsed.error.flatten() }, 400);
@@ -59,11 +69,14 @@ workspaceRoutes.get('/:wsId/export', requireWorkspaceRole(['owner', 'admin']), a
 
 workspaceRoutes.get('/:wsId/projects', requireWorkspaceRole(), async (c) => {
   const svc = new RencanaService(c.env);
-  const projects = await svc.listProjects(c.req.param('wsId'));
+  const projects = await svc.listProjects(c.req.param('wsId'), {
+    userId: c.get('user')!.id,
+    role: c.get('workspaceRole')!,
+  });
   return c.json({ projects });
 });
 
-workspaceRoutes.post('/:wsId/projects', requireWorkspaceRole(['owner', 'admin', 'member']), async (c) => {
+workspaceRoutes.post('/:wsId/projects', requireWorkspaceRole(['owner', 'admin']), async (c) => {
   const user = c.get('user')!;
   const body = await c.req.json().catch(() => ({}));
   const parsed = createProjectSchema.safeParse(body);
@@ -82,26 +95,39 @@ workspaceRoutes.post('/:wsId/projects', requireWorkspaceRole(['owner', 'admin', 
   }
 });
 
-workspaceRoutes.patch('/:wsId/projects/:projId', requireWorkspaceRole(['owner', 'admin', 'member']), async (c) => {
+workspaceRoutes.patch('/:wsId/projects/:projId', requireWorkspaceRole(['owner', 'admin']), async (c) => {
   const body = await c.req.json().catch(() => ({}));
   const name = typeof body.name === 'string' ? body.name.trim() : undefined;
   if (name !== undefined && (!name || name.length > 80)) {
     return c.json({ error: 'Project name must be 1–80 characters' }, 400);
   }
+  const color = typeof body.color === 'string' ? body.color.trim() : undefined;
+  if (color !== undefined && !/^#[0-9A-Fa-f]{6}$/.test(color)) {
+    return c.json({ error: 'Project color must be a valid 6-digit hex color' }, 400);
+  }
   const svc = new RencanaService(c.env);
   const project = await svc.updateProject(c.req.param('wsId'), c.req.param('projId'), {
     name,
     description: typeof body.description === 'string' ? body.description : undefined,
-    color: typeof body.color === 'string' ? body.color : undefined,
+    color,
   });
   if (!project) return c.json({ error: 'Project not found' }, 404);
   return c.json({ project });
+});
+
+workspaceRoutes.delete('/:wsId/projects/:projId', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const svc = new RencanaService(c.env);
+  const ok = await svc.deleteProject(c.req.param('wsId'), c.req.param('projId'), c.get('user')!.id);
+  if (!ok) return c.json({ error: 'Project not found' }, 404);
+  return c.json({ ok: true });
 });
 
 workspaceRoutes.get('/:wsId/projects/:projId/meta', requireWorkspaceRole(), async (c) => {
   const wsId = c.req.param('wsId');
   const projId = c.req.param('projId');
   const svc = new RencanaService(c.env);
+  const allowed = await svc.canAccessProject(wsId, projId, c.get('user')!.id, c.get('workspaceRole')!);
+  if (!allowed) return c.json({ error: 'You do not have access to this project' }, 403);
   const [project, states, labels, members, savedViews] = await Promise.all([
     svc.getProject(wsId, projId),
     svc.listStates(wsId, projId),
@@ -129,11 +155,15 @@ workspaceRoutes.post('/:wsId/projects/:projId/views', requireWorkspaceRole(['own
 
 // --- Members & Invitations ---
 
-workspaceRoutes.get('/:wsId/members', requireWorkspaceRole(), async (c) => {
+workspaceRoutes.get('/:wsId/members', requireWorkspaceRole(['owner', 'admin']), async (c) => {
   const wsId = c.req.param('wsId');
   const svc = new RencanaService(c.env);
-  const [members, invitations] = await Promise.all([svc.listMembers(wsId), svc.listInvitations(wsId)]);
-  return c.json({ members, invitations });
+  const [members, invitations, projects] = await Promise.all([
+    svc.listMembers(wsId),
+    svc.listInvitations(wsId),
+    svc.listProjects(wsId),
+  ]);
+  return c.json({ members, invitations, projects });
 });
 
 workspaceRoutes.post('/:wsId/invitations', requireWorkspaceRole(['owner', 'admin']), async (c) => {
@@ -145,7 +175,7 @@ workspaceRoutes.post('/:wsId/invitations', requireWorkspaceRole(['owner', 'admin
 
   const svc = new RencanaService(c.env);
   const ws = (await svc.getWorkspace(wsId)) as { name: string } | null;
-  const inv = await svc.createInvitation(wsId, parsed.data.email, parsed.data.role, user.id);
+  const inv = await svc.createInvitation(wsId, parsed.data.email, parsed.data.role, user.id, parsed.data.projectIds);
 
   const origin = new URL(c.req.url).origin;
   const inviteUrl = `${origin}/invite/${inv.token}`;
@@ -182,6 +212,23 @@ workspaceRoutes.patch('/:wsId/members/:userId', requireWorkspaceRole(['owner', '
   return c.json({ ok: true });
 });
 
+workspaceRoutes.put('/:wsId/members/:userId/projects', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const wsId = c.req.param('wsId');
+  const userId = c.req.param('userId');
+  const body = await c.req.json().catch(() => ({}));
+  if (!Array.isArray(body.projectIds) || !body.projectIds.every((id: unknown) => typeof id === 'string')) {
+    return c.json({ error: 'projectIds array is required' }, 400);
+  }
+  const memberRow = await c.env.DB.prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+    .bind(wsId, userId)
+    .first<{ role: string }>();
+  if (!memberRow) return c.json({ error: 'Member not found' }, 404);
+
+  const svc = new RencanaService(c.env);
+  await svc.setMemberProjects(wsId, userId, body.projectIds, memberRow.role);
+  return c.json({ ok: true });
+});
+
 workspaceRoutes.delete('/:wsId/members/:userId', requireWorkspaceRole(['owner', 'admin']), async (c) => {
   const svc = new RencanaService(c.env);
   await svc.removeMember(c.req.param('wsId'), c.req.param('userId'));
@@ -190,7 +237,7 @@ workspaceRoutes.delete('/:wsId/members/:userId', requireWorkspaceRole(['owner', 
 
 // --- AI Agents ---
 
-workspaceRoutes.get('/:wsId/agents', requireWorkspaceRole(), async (c) => {
+workspaceRoutes.get('/:wsId/agents', requireWorkspaceRole(['owner', 'admin']), async (c) => {
   const svc = new RencanaService(c.env);
   const agents = await svc.listAgents(c.req.param('wsId'));
   return c.json({ agents });
@@ -254,8 +301,57 @@ workspaceRoutes.get('/:wsId/notifications', requireWorkspaceRole(), async (c) =>
     'SELECT * FROM notifications WHERE workspace_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 50'
   )
     .bind(wsId, user.id)
-    .all();
-  return c.json({ notifications: results });
+    .all<Record<string, unknown>>();
+
+  // Resolve missing projectId for older notifications that only stored issueId
+  const missingIssueIds = new Set<string>();
+  const parsedPayloads = results.map((n) => {
+    try {
+      const p = JSON.parse(String(n.payload || '{}')) as Record<string, unknown>;
+      if (typeof p.issueId === 'string' && !p.projectId) {
+        missingIssueIds.add(p.issueId);
+      }
+      return p;
+    } catch {
+      return {} as Record<string, unknown>;
+    }
+  });
+
+  const issueProjMap = new Map<string, string>();
+  if (missingIssueIds.size > 0) {
+    const ids = Array.from(missingIssueIds);
+    const placeholders = ids.map(() => '?').join(',');
+    const { results: issueRows } = await c.env.DB.prepare(
+      `SELECT id, project_id FROM issues WHERE workspace_id = ? AND id IN (${placeholders})`
+    )
+      .bind(wsId, ...ids)
+      .all<{ id: string; project_id: string }>();
+    for (const r of issueRows) issueProjMap.set(r.id, r.project_id);
+  }
+
+  const notifications = results.map((n, idx) => {
+    const p = parsedPayloads[idx];
+    const issueId = typeof p.issueId === 'string' ? p.issueId : null;
+    const projectId =
+      typeof p.projectId === 'string' ? p.projectId : issueId ? issueProjMap.get(issueId) || null : null;
+    return {
+      ...n,
+      issue_id: issueId,
+      project_id: projectId,
+    };
+  });
+
+  return c.json({ notifications });
+});
+
+workspaceRoutes.post('/:wsId/notifications/:notifId/read', requireWorkspaceRole(), async (c) => {
+  const user = c.get('user')!;
+  await c.env.DB.prepare(
+    'UPDATE notifications SET read_at = ? WHERE id = ? AND workspace_id = ? AND user_id = ? AND read_at IS NULL'
+  )
+    .bind(Date.now(), c.req.param('notifId'), c.req.param('wsId'), user.id)
+    .run();
+  return c.json({ ok: true });
 });
 
 workspaceRoutes.post('/:wsId/notifications/read-all', requireWorkspaceRole(), async (c) => {

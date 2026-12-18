@@ -262,8 +262,69 @@ export class RencanaService {
          ORDER BY wm.joined_at ASC`
       )
       .bind(workspaceId)
-      .all();
-    return results;
+      .all<Record<string, unknown>>();
+
+    const { results: pmRows } = await this.db
+      .prepare('SELECT user_id, project_id FROM project_members WHERE workspace_id = ?')
+      .bind(workspaceId)
+      .all<{ user_id: string; project_id: string }>();
+
+    const pmMap = new Map<string, string[]>();
+    for (const row of pmRows) {
+      const list = pmMap.get(row.user_id) || [];
+      list.push(row.project_id);
+      pmMap.set(row.user_id, list);
+    }
+
+    return results.map((m) => ({
+      ...m,
+      project_ids: pmMap.get(String(m.id)) || [],
+    }));
+  }
+
+  async grantProjectAccess(workspaceId: string, userId: string, projectIds: string[], workspaceRole: string) {
+    if (!projectIds.length) return;
+    const uniqueIds = Array.from(new Set(projectIds));
+    const placeholders = uniqueIds.map(() => '?').join(',');
+    const { results: validProjects } = await this.db
+      .prepare(`SELECT id FROM projects WHERE workspace_id = ? AND archived_at IS NULL AND id IN (${placeholders})`)
+      .bind(workspaceId, ...uniqueIds)
+      .all<{ id: string }>();
+
+    const projRole = workspaceRole === 'guest' ? 'viewer' : 'contributor';
+    for (const p of validProjects) {
+      await this.db
+        .prepare(
+          `INSERT OR IGNORE INTO project_members (project_id, workspace_id, user_id, role)
+           VALUES (?, ?, ?, ?)`
+        )
+        .bind(p.id, workspaceId, userId, projRole)
+        .run();
+    }
+  }
+
+  async setMemberProjects(workspaceId: string, userId: string, projectIds: string[], workspaceRole = 'member') {
+    await this.db
+      .prepare('DELETE FROM project_members WHERE workspace_id = ? AND user_id = ?')
+      .bind(workspaceId, userId)
+      .run();
+    await this.grantProjectAccess(workspaceId, userId, projectIds, workspaceRole);
+  }
+
+  async canAccessProject(workspaceId: string, projectId: string, userId: string, role: WorkspaceRole): Promise<boolean> {
+    if (role === 'owner' || role === 'admin') return true;
+    if (role === 'agent') {
+      const anyAssigned = await this.db
+        .prepare('SELECT 1 as ok FROM project_members WHERE workspace_id = ? AND user_id = ? LIMIT 1')
+        .bind(workspaceId, userId)
+        .first<{ ok: number }>();
+      if (!anyAssigned) return true;
+    }
+    const row = await this.db
+      .prepare('SELECT 1 as ok FROM project_members WHERE workspace_id = ? AND project_id = ? AND user_id = ?')
+      .bind(workspaceId, projectId, userId)
+      .first<{ ok: number }>();
+    return Boolean(row);
   }
 
   async updateMemberRole(workspaceId: string, userId: string, role: WorkspaceRole) {
@@ -280,35 +341,91 @@ export class RencanaService {
       .run();
   }
 
-  async createInvitation(workspaceId: string, email: string, role: string, invitedBy: string) {
+  async createInvitation(workspaceId: string, email: string, role: string, invitedBy: string, projectIds: string[] = []) {
     const id = newId('inv');
     const rawToken = randomToken(24);
     const tokenHash = await sha256Hex(rawToken);
     const now = Date.now();
     const expiresAt = now + 7 * 86_400_000;
+    const cleanProjectIds = Array.from(new Set(projectIds));
 
     await this.db
       .prepare(
-        `INSERT INTO invitations (id, workspace_id, email, role, token_hash, invited_by, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO invitations (id, workspace_id, email, role, project_ids, token_hash, invited_by, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(id, workspaceId, email.toLowerCase(), role, tokenHash, invitedBy, expiresAt, now)
+      .bind(id, workspaceId, email.toLowerCase(), role, JSON.stringify(cleanProjectIds), tokenHash, invitedBy, expiresAt, now)
       .run();
 
-    return { id, email: email.toLowerCase(), role, token: rawToken, expiresAt };
+    return { id, email: email.toLowerCase(), role, projectIds: cleanProjectIds, token: rawToken, expiresAt };
   }
 
   async listInvitations(workspaceId: string) {
     const { results } = await this.db
       .prepare(
-        `SELECT id, workspace_id, email, role, invited_by, expires_at, accepted_at, created_at
+        `SELECT id, workspace_id, email, role, project_ids, invited_by, expires_at, accepted_at, created_at
          FROM invitations
          WHERE workspace_id = ? AND accepted_at IS NULL
          ORDER BY created_at DESC`
       )
       .bind(workspaceId)
-      .all();
-    return results;
+      .all<Record<string, unknown>>();
+    return results.map((inv) => ({
+      ...inv,
+      project_ids: (() => {
+        try {
+          return JSON.parse(String(inv.project_ids || '[]')) as string[];
+        } catch {
+          return [];
+        }
+      })(),
+    }));
+  }
+
+  async getInvitationByToken(rawToken: string) {
+    const tokenHash = await sha256Hex(rawToken);
+    const inv = await this.db
+      .prepare(
+        `SELECT i.id, i.workspace_id, i.email, i.role, i.project_ids, i.expires_at, i.accepted_at, w.name as workspace_name
+         FROM invitations i
+         JOIN workspaces w ON w.id = i.workspace_id
+         WHERE i.token_hash = ?`
+      )
+      .bind(tokenHash)
+      .first<{
+        id: string;
+        workspace_id: string;
+        email: string;
+        role: string;
+        project_ids: string;
+        expires_at: number;
+        accepted_at: number | null;
+        workspace_name: string;
+      }>();
+    if (!inv) return null;
+
+    let projectIds: string[] = [];
+    try {
+      projectIds = JSON.parse(inv.project_ids || '[]');
+    } catch {
+      projectIds = [];
+    }
+
+    let projects: Array<{ id: string; name: string; color: string }> = [];
+    if (projectIds.length) {
+      const placeholders = projectIds.map(() => '?').join(',');
+      const { results } = await this.db
+        .prepare(`SELECT id, name, color FROM projects WHERE workspace_id = ? AND archived_at IS NULL AND id IN (${placeholders})`)
+        .bind(inv.workspace_id, ...projectIds)
+        .all<{ id: string; name: string; color: string }>();
+      projects = results;
+    }
+
+    return {
+      ...inv,
+      projectIds,
+      projects,
+    };
   }
 
   async cancelInvitation(workspaceId: string, invitationId: string) {
@@ -321,11 +438,20 @@ export class RencanaService {
   async acceptInvitation(rawToken: string, userId: string) {
     const tokenHash = await sha256Hex(rawToken);
     const inv = await this.db
-      .prepare('SELECT * FROM invitations WHERE token_hash = ? AND accepted_at IS NULL')
+      .prepare('SELECT * FROM invitations WHERE token_hash = ?')
       .bind(tokenHash)
-      .first<{ id: string; workspace_id: string; role: string; expires_at: number }>();
+      .first<{ id: string; workspace_id: string; email: string; role: string; project_ids: string; expires_at: number; accepted_at: number | null }>();
 
-    if (!inv) throw new Error('Invitation not found or already used');
+    if (!inv) throw new Error('Invitation not found');
+    if (inv.accepted_at) {
+      // Idempotent if this user already accepted (e.g. auto-accepted during OTP login)
+      const member = await this.db
+        .prepare(`SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND status = 'active'`)
+        .bind(inv.workspace_id, userId)
+        .first<{ role: string }>();
+      if (member) return { workspaceId: inv.workspace_id, role: member.role };
+      throw new Error('Invitation already used');
+    }
     if (inv.expires_at < Date.now()) throw new Error('Invitation has expired');
 
     const now = Date.now();
@@ -338,21 +464,96 @@ export class RencanaService {
       .bind(inv.workspace_id, userId, inv.role, now)
       .run();
 
+    let projectIds: string[] = [];
+    try {
+      projectIds = JSON.parse(inv.project_ids || '[]');
+    } catch {
+      projectIds = [];
+    }
+    if (projectIds.length) {
+      await this.grantProjectAccess(inv.workspace_id, userId, projectIds, inv.role);
+    }
+
     await this.db.prepare('UPDATE invitations SET accepted_at = ? WHERE id = ?').bind(now, inv.id).run();
     return { workspaceId: inv.workspace_id, role: inv.role };
   }
 
+  async acceptPendingInvitationsForEmail(email: string, userId: string) {
+    const now = Date.now();
+    const { results } = await this.db
+      .prepare(
+        `SELECT id, workspace_id, role, project_ids
+         FROM invitations
+         WHERE LOWER(email) = LOWER(?) AND accepted_at IS NULL AND expires_at > ?`
+      )
+      .bind(email.trim(), now)
+      .all<{ id: string; workspace_id: string; role: string; project_ids: string }>();
+
+    const acceptedWorkspaceIds: string[] = [];
+    for (const inv of results) {
+      await this.db
+        .prepare(
+          `INSERT INTO workspace_members (workspace_id, user_id, role, status, joined_at)
+           VALUES (?, ?, ?, 'active', ?)
+           ON CONFLICT(workspace_id, user_id) DO UPDATE SET role = excluded.role, status = 'active'`
+        )
+        .bind(inv.workspace_id, userId, inv.role, now)
+        .run();
+
+      let projectIds: string[] = [];
+      try {
+        projectIds = JSON.parse(inv.project_ids || '[]');
+      } catch {
+        projectIds = [];
+      }
+      if (projectIds.length) {
+        await this.grantProjectAccess(inv.workspace_id, userId, projectIds, inv.role);
+      }
+
+      await this.db.prepare('UPDATE invitations SET accepted_at = ? WHERE id = ?').bind(now, inv.id).run();
+      acceptedWorkspaceIds.push(inv.workspace_id);
+    }
+    return acceptedWorkspaceIds;
+  }
+
   // --- Projects, States, Labels ---
 
-  async listProjects(workspaceId: string) {
+  async listProjects(
+    workspaceId: string,
+    viewer?: { userId: string; role: WorkspaceRole }
+  ): Promise<Record<string, unknown>[]> {
+    if (!viewer || viewer.role === 'owner' || viewer.role === 'admin') {
+      const { results } = await this.db
+        .prepare(
+          `SELECT p.*, (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.workspace_id = p.workspace_id) as issue_count
+           FROM projects p
+           WHERE p.workspace_id = ? AND p.archived_at IS NULL
+           ORDER BY p.created_at ASC`
+        )
+        .bind(workspaceId)
+        .all();
+      return results;
+    }
+
+    if (viewer.role === 'agent') {
+      const anyAssigned = await this.db
+        .prepare('SELECT 1 as ok FROM project_members WHERE workspace_id = ? AND user_id = ? LIMIT 1')
+        .bind(workspaceId, viewer.userId)
+        .first<{ ok: number }>();
+      if (!anyAssigned) {
+        return this.listProjects(workspaceId);
+      }
+    }
+
     const { results } = await this.db
       .prepare(
         `SELECT p.*, (SELECT COUNT(*) FROM issues i WHERE i.project_id = p.id AND i.workspace_id = p.workspace_id) as issue_count
          FROM projects p
+         JOIN project_members pm ON pm.project_id = p.id AND pm.workspace_id = p.workspace_id AND pm.user_id = ?
          WHERE p.workspace_id = ? AND p.archived_at IS NULL
          ORDER BY p.created_at ASC`
       )
-      .bind(workspaceId)
+      .bind(viewer.userId, workspaceId)
       .all();
     return results;
   }
@@ -410,6 +611,14 @@ export class RencanaService {
         .run();
     }
 
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO project_members (project_id, workspace_id, user_id, role)
+         VALUES (?, ?, ?, 'owner')`
+      )
+      .bind(id, params.workspaceId, params.actorId)
+      .run();
+
     await this.recordActivity({
       workspaceId: params.workspaceId,
       projectId: id,
@@ -442,6 +651,24 @@ export class RencanaService {
       .bind(...args, projectId, workspaceId)
       .run();
     return this.getProject(workspaceId, projectId);
+  }
+
+  async deleteProject(workspaceId: string, projectId: string, actorId: string) {
+    const existing = await this.getProject(workspaceId, projectId);
+    if (!existing) return false;
+
+    // Delete issues first because issues.state_id references states(id) without ON DELETE CASCADE
+    await this.db.prepare('DELETE FROM issues WHERE project_id = ? AND workspace_id = ?').bind(projectId, workspaceId).run();
+    await this.db.prepare('DELETE FROM projects WHERE id = ? AND workspace_id = ?').bind(projectId, workspaceId).run();
+
+    await this.recordActivity({
+      workspaceId,
+      projectId,
+      actorId,
+      action: 'project.deleted',
+      payload: { name: existing.name, key: existing.key },
+    });
+    return true;
   }
 
   async listStates(workspaceId: string, projectId: string) {
@@ -529,7 +756,7 @@ export class RencanaService {
     const sql = `
       SELECT i.*, p.key as project_key,
              s.name as state_name, s.category as state_category, s.color as state_color,
-             ua.name as assignee_name, ua.is_agent as assignee_is_agent,
+             ua.name as assignee_name, ua.is_agent as assignee_is_agent, ua.avatar_key as assignee_avatar_key,
              ud.name as delegate_name, ud.is_agent as delegate_is_agent,
              (SELECT COUNT(*) FROM issues sub WHERE sub.parent_id = i.id AND sub.workspace_id = i.workspace_id) as subtask_count,
              (SELECT COUNT(*) FROM comments c WHERE c.issue_id = i.id AND c.workspace_id = i.workspace_id) as comment_count
@@ -766,7 +993,12 @@ export class RencanaService {
     });
 
     if (params.assigneeId && params.assigneeId !== params.actorId) {
-      await this.notifyUser(params.workspaceId, params.assigneeId, 'issue.assigned', { issueId: id, issueKey, title: params.title });
+      await this.notifyUser(params.workspaceId, params.assigneeId, 'issue.assigned', {
+        issueId: id,
+        projectId: params.projectId,
+        issueKey,
+        title: params.title,
+      });
     }
     if (params.delegateId && params.delegateId !== params.actorId) {
       await this.recordActivity({
@@ -904,7 +1136,7 @@ export class RencanaService {
   async listComments(workspaceId: string, issueId: string) {
     const { results } = await this.db
       .prepare(
-        `SELECT c.*, u.name as author_name, u.is_agent as author_is_agent
+        `SELECT c.*, u.name as author_name, u.is_agent as author_is_agent, u.avatar_key as author_avatar_key
          FROM comments c
          JOIN users u ON u.id = c.author_id
          WHERE c.workspace_id = ? AND c.issue_id = ?
@@ -917,10 +1149,16 @@ export class RencanaService {
 
   async addComment(workspaceId: string, issueId: string, authorId: string, body: string) {
     const issue = await this.db
-      .prepare('SELECT id, project_id, title FROM issues WHERE id = ? AND workspace_id = ?')
+      .prepare(
+        `SELECT i.id, i.project_id, i.number, i.title, p.key as project_key
+         FROM issues i
+         JOIN projects p ON p.id = i.project_id
+         WHERE i.id = ? AND i.workspace_id = ?`
+      )
       .bind(issueId, workspaceId)
-      .first<{ id: string; project_id: string; title: string }>();
+      .first<{ id: string; project_id: string; number: number; title: string; project_key: string }>();
     if (!issue) throw new Error('Issue not found');
+    const issueKey = `${issue.project_key}-${issue.number}`;
 
     const id = newId('cmt');
     const now = Date.now();
@@ -942,14 +1180,25 @@ export class RencanaService {
     });
 
     // Check @mentions against workspace members (including AI agents!)
-    const mentions = Array.from(body.matchAll(/@([a-zA-Z0-9._-]+)/g)).map((m) => m[1].toLowerCase());
+    const mentions = Array.from(body.matchAll(/(?:^|\s)@([a-zA-Z0-9._-]+)/g)).map((m) => m[1].toLowerCase());
     if (mentions.length) {
       const members = await this.listMembers(workspaceId);
-      for (const m of members as Array<{ id: string; name: string; is_agent: number }>) {
-        const handle = m.name.toLowerCase().replace(/\s+/g, '');
-        if (mentions.some((t) => handle.includes(t)) && m.id !== authorId) {
+      for (const m of members as unknown as Array<{ id: string; name: string; email: string; is_agent: number }>) {
+        const compactHandle = m.name.toLowerCase().replace(/\s+/g, '');
+        const dotHandle = m.name.toLowerCase().replace(/\s+/g, '.');
+        const emailLocal = (m.email || '').split('@')[0].toLowerCase();
+        const matched = mentions.some(
+          (t) =>
+            compactHandle === t ||
+            dotHandle === t ||
+            emailLocal === t ||
+            (t.length >= 2 && compactHandle.includes(t))
+        );
+        if (matched && m.id !== authorId) {
           await this.notifyUser(workspaceId, m.id, m.is_agent ? 'agent.mentioned' : 'comment.mentioned', {
             issueId,
+            projectId: issue.project_id,
+            issueKey,
             title: issue.title,
             commentId: id,
             preview: body.slice(0, 140),

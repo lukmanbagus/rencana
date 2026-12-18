@@ -55,6 +55,7 @@ body {
   color: var(--text-primary);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+  overscroll-behavior: contain;
 }
 
 .font-mono-code {

@@ -33,3 +33,8 @@ export function formatShortDate(epoch?: number | null): string {
   if (!epoch) return '—';
   return new Date(epoch).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
+
+export function avatarUrlFor(userId?: string | null, avatarKey?: string | null): string | null {
+  if (!userId || !avatarKey) return null;
+  return `/api/auth/avatar/${encodeURIComponent(userId)}?v=${encodeURIComponent(avatarKey)}`;
+}

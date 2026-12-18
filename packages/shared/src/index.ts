@@ -153,6 +153,7 @@ export const createCommentSchema = z.object({
 export const inviteMemberSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
   role: z.enum(['admin', 'member', 'guest']).default('member'),
+  projectIds: z.array(z.string()).optional().default([]),
 });
 
 export const createAgentSchema = z.object({

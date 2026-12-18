@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { initials } from '../lib/api';
 
@@ -6,11 +6,32 @@ export function Avatar({
   name,
   isAgent = false,
   size = 24,
+  avatarUrl,
 }: {
   name?: string | null;
   isAgent?: boolean;
   size?: number;
+  avatarUrl?: string | null;
 }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  if (avatarUrl && !imgFailed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={name || ''}
+        title={isAgent ? `${name || 'Agent'} (AI Agent)` : name || ''}
+        onError={() => setImgFailed(true)}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: isAgent ? 10 : 999,
+        }}
+        className="inline-block shrink-0 object-cover select-none"
+      />
+    );
+  }
+
   return (
     <span
       title={isAgent ? `${name || 'Agent'} (AI Agent)` : name || ''}
@@ -143,23 +164,23 @@ export function Modal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-2 backdrop-blur-[1px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className={`rencana-modal-enter w-full ${widthClass} rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-6 shadow-2xl`}
+        className={`rencana-modal-enter max-h-[90dvh] w-full ${widthClass} overflow-y-auto rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-2xl sm:rounded-[24px] sm:p-6`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
-          <div>
-            {subtitle && <div className="text-xs font-semibold text-[var(--text-secondary)]">{subtitle}</div>}
+          <div className="min-w-0">
+            {subtitle && <div className="truncate text-xs font-semibold text-[var(--text-secondary)]">{subtitle}</div>}
             <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
           </div>
           <button
             type="button"
             aria-label="Close modal"
             onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
           </button>
