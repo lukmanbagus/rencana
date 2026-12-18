@@ -5,12 +5,12 @@
 Rencana is an open-source issue tracker designed for small teams, agencies, solopreneurs, and AI agents—without per-seat pricing, VPS maintenance, or external database servers.
 
 <p>
-  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/your-org/rencana">
-    <img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="36" />
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/lukmanbagus/rencana">
+    <img src=".github/assets/deploy-cloudflare.svg" alt="Deploy to Cloudflare" height="36" />
   </a>
   &nbsp;
   <a href="https://lkmnbgs.cv/donation">
-    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=111827" alt="Buy Me a Coffee" height="36" />
+    <img src=".github/assets/buy-me-a-coffee.svg" alt="Buy Me a Coffee" height="36" />
   </a>
 </p>
 
@@ -160,7 +160,9 @@ npx wrangler d1 export rencana-db --remote --output=backup-$(date +%F).sql
 
 If you find Rencana useful for your team or workflow, consider supporting its development:
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=111827)](https://lkmnbgs.cv/donation)
+<a href="https://lkmnbgs.cv/donation">
+  <img src=".github/assets/buy-me-a-coffee.svg" alt="Buy Me a Coffee" height="36" />
+</a>
 
 ## License
 

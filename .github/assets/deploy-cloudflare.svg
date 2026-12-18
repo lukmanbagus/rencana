@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="36" viewBox="0 0 196 36" fill="none">
+  <rect x="0.5" y="0.5" width="195" height="35" rx="8" fill="#D14200" stroke="#B93A00"/>
+  <path d="M22.5 23.5h-9.2a3.3 3.3 0 0 1-.4-6.57A4.8 4.8 0 0 1 22.1 15.8a3.9 3.9 0 0 1 .4 7.7Z" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="34" y="22.5" fill="#FFFFFF" font-family="Inter, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="13" font-weight="600">Deploy to Cloudflare</text>
+</svg>
