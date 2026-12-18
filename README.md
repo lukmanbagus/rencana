@@ -1,18 +1,70 @@
-# Rencana — Lightweight Project Management on Cloudflare (D1 + R2)
+# Rencana
 
-Open-source, self-hosted project management built to run 100% on **Cloudflare Workers + D1 + R2** with **unlimited workspaces, unlimited members, passwordless auth (Email OTP + Passkey), 4 synchronized views (Kanban, Table, Timeline, Calendar), and a built-in Remote MCP Server** for AI agents.
+**Lightweight, self-hosted project management built natively on Cloudflare (Workers + D1 + R2).**
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/your-org/rencana)
+Rencana is an open-source issue tracker designed for small teams, agencies, solopreneurs, and AI agents—without per-seat pricing, VPS maintenance, or external database servers.
+
+<p>
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/your-org/rencana">
+    <img src="https://deploy.workers.cloudflare.com/button" alt="Deploy to Cloudflare" height="36" />
+  </a>
+  &nbsp;
+  <a href="https://lkmnbgs.cv/donation">
+    <img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=111827" alt="Buy Me a Coffee" height="36" />
+  </a>
+</p>
+
+---
 
 ## Features
-- **Single Worker Deployment:** API, Remote MCP Server (`/mcp`), OpenAPI Docs (`/docs`), and React SPA static assets in one Cloudflare Worker.
-- **Unlimited Workspaces & Members:** Strict `workspace_id` multi-tenant isolation with RBAC (`owner`, `admin`, `member`, `guest`, `agent`).
-- **4 Synchronized Views:** Kanban (drag & drop with optimistic updates), Table (inline editing), Timeline (Gantt), and Calendar.
-- **Passwordless Auth:** 6-digit Email OTP + WebAuthn Passkeys (`@simplewebauthn/server`) + HttpOnly sessions.
-- **Email Delivery (Settings → Email):** Resend API, Brevo API, or SMTP (TLS/STARTTLS port 465/587) with AES-GCM encrypted credentials and emergency OTP logging during first-run setup.
-- **AI Agents as First-Class Teammates:** Dedicated agent accounts, scoped API keys, issue delegation (`delegate_id`), `@mention` notifications, HMAC-signed webhooks, `report_agent_run`, and **Remote MCP Server** (`POST /mcp`).
+
+- **Single-Worker Architecture:** REST API, Remote MCP Server (`/mcp`), OpenAPI docs (`/docs`), Cron reminders, and React SPA static assets deployed in one Cloudflare Worker.
+- **Unlimited Workspaces & Members:** Create as many workspaces, projects, issues, and members as you need, with strict `workspace_id` multi-tenant isolation and RBAC (`owner`, `admin`, `member`, `guest`, `agent`).
+- **4 Synchronized Views:** Switch seamlessly between **Kanban** (drag & drop with optimistic updates), **Table** (inline editing), **Timeline** (Gantt), and **Calendar** over the same live data and filters.
+- **Passwordless Authentication:** Sign in with 6-digit Email OTP or WebAuthn Passkeys (`@simplewebauthn/server`) backed by HttpOnly session cookies and rate limiting.
+- **Flexible Email Delivery:** Configure **Resend API**, **Brevo API**, or **SMTP** (TLS/STARTTLS on ports 465/587) right from **Settings → Email**, with credentials encrypted at rest using AES-GCM. Includes an emergency OTP fallback in Worker Logs for zero-friction initial setup.
+- **AI Agents as First-Class Teammates:** Create dedicated agent accounts with scoped API keys, delegate issues (`delegate_id`), `@mention` agents in comments, receive HMAC-signed webhooks, track `report_agent_run` status, and connect via **Remote MCP Server** (`POST /mcp`).
+- **Cloudflare R2 Attachments:** Drag-and-drop file uploads stored in R2 with workspace-level access control.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+| --- | --- |
+| Runtime | Cloudflare Workers (Static Assets + Cron Triggers) |
+| Backend | Hono (TypeScript) + Zod |
+| Database | Cloudflare D1 (SQLite) with SQL migrations |
+| Storage | Cloudflare R2 |
+| Frontend | React 19 + Vite + TypeScript + Tailwind CSS + TanStack Query |
+| Auth | WebAuthn (`@simplewebauthn/server` & `browser`) + Email OTP |
+| AI / API | Streamable HTTP MCP Server (`/mcp`) + OpenAPI 3.1 (`/docs`) |
+
+---
+
+## Project Structure
+
+```text
+.
+├── apps/
+│   ├── web/              # React + Vite + Tailwind SPA
+│   └── worker/           # Hono API, MCP Server, D1 migrations & tests
+├── packages/
+│   └── shared/           # Shared Zod schemas, types & constants
+├── wrangler.jsonc        # Cloudflare Workers, D1 & R2 configuration
+└── .dev.vars.example     # Local secrets template
+```
+
+---
 
 ## Quick Start (Local Development)
+
+### Prerequisites
+- Node.js 20+
+- pnpm 10+
+- A Cloudflare account (for deployment)
+
+### Setup
 
 ```bash
 # 1. Install dependencies
@@ -21,47 +73,95 @@ pnpm install
 # 2. Copy local environment variables
 cp .dev.vars.example .dev.vars
 
-# 3. Apply D1 schema locally
+# 3. Apply D1 migrations locally
 pnpm db:migrate:local
 
-# 4. Run frontend & worker together
+# 4. Start both the Worker API and React frontend
 pnpm dev
 ```
 
-Open `http://localhost:5173` — the **Setup Wizard** will guide you through creating the first admin account and default workspace (and locks itself automatically afterwards).
+Open `http://localhost:5173`. On first run, the **Setup Wizard** will guide you through creating the first instance admin and default workspace, then automatically lock itself.
 
-## Deploy to Cloudflare
+---
+
+## Deploying to Cloudflare
 
 ```bash
-# Create D1 database & R2 bucket (once)
+# 1. Create the D1 database and R2 bucket (one-time)
 npx wrangler d1 create rencana-db
 npx wrangler r2 bucket create rencana-files
-# Update database_id in wrangler.jsonc
 
-# Set production secrets
+# 2. Paste the generated database_id into wrangler.jsonc
+
+# 3. Set production secrets (generate with: openssl rand -hex 32)
 npx wrangler secret put SESSION_SECRET
 npx wrangler secret put ENCRYPTION_KEY
 
-# Build SPA, run D1 migrations, and deploy
+# 4. Build SPA, apply remote D1 migrations, and deploy
 pnpm deploy
 ```
 
-## Connect an AI Agent via MCP
+To update an existing deployment later:
+
+```bash
+git pull && pnpm deploy
+```
+
+---
+
+## Connecting AI Agents via MCP
+
+Rencana ships with a built-in Remote MCP Server (Streamable HTTP JSON-RPC 2.0) at `POST /mcp`, sharing the exact same service layer and permissions as the REST API.
 
 1. Open **Agents** in the sidebar and click **Create agent**.
 2. Copy the one-time API key (`rcn_agent_...`).
-3. Connect Claude Code / Cursor:
+3. Register the server in Claude Code, Cursor, or any MCP-compatible client:
 
 ```bash
 claude mcp add --transport http rencana https://your-rencana-domain.com/mcp \
   --header "Authorization: Bearer rcn_agent_YOUR_KEY"
 ```
 
-## Backup D1 Database
+### Available MCP Tools
+- **Workspaces & Team:** `list_workspaces`, `get_workspace`, `list_members`
+- **Projects:** `list_projects`, `get_project`, `list_states`, `list_labels`
+- **Issues:** `list_issues`, `get_issue`, `get_issue_by_key`, `create_issue`, `update_issue`, `delete_issue`, `bulk_update_issues`
+- **Collaboration:** `add_comment`, `list_comments`, `assign_issue`, `delegate_issue`, `add_subtask`, `link_issues`
+- **Files & Views:** `upload_attachment`, `list_attachments`, `get_board`, `list_calendar`, `list_timeline`
+- **Agent Execution:** `report_agent_run`
+
+---
+
+## API Documentation & Backups
+
+- **OpenAPI Docs:** Visit `/docs` (or `/docs/openapi.json`) on your running instance.
+- **D1 Database Backup:**
 
 ```bash
 npx wrangler d1 export rencana-db --remote --output=backup-$(date +%F).sql
 ```
 
-## Design System
-The complete FigCraft design system (Light & Dark tokens, Components, Flows, 20 Desktop screens, 5 Mobile screens) lives in [design/rencana.figcraft](./design/rencana.figcraft).
+---
+
+## Scripts
+
+| Command | Description |
+| --- | --- |
+| `pnpm dev` | Run Worker and Vite dev servers in parallel |
+| `pnpm typecheck` | Type-check all workspaces (`shared`, `worker`, `web`) |
+| `pnpm test` | Run automated Vitest suite (auth, tenant isolation, MCP, crypto) |
+| `pnpm build` | Build production frontend bundle |
+| `pnpm db:migrate:local` | Apply D1 migrations locally |
+| `pnpm deploy` | Build, migrate remote D1, and deploy to Cloudflare |
+
+---
+
+## Support
+
+If you find Rencana useful for your team or workflow, consider supporting its development:
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=111827)](https://lkmnbgs.cv/donation)
+
+## License
+
+MIT
