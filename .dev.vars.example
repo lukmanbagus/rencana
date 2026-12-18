@@ -1,0 +1,11 @@
+# Copy this file to .dev.vars for local development with `wrangler dev`
+# Generate secrets with: openssl rand -hex 32
+
+SESSION_SECRET=dev-session-secret-change-me-32-chars-minimum
+ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+# Optional fallback email provider (if not configured via Settings -> Email UI)
+# EMAIL_PROVIDER=resend
+# EMAIL_API_KEY=re_xxxxxxxxx
+# EMAIL_FROM=no-reply@example.com
+# EMAIL_FROM_NAME=Rencana

@@ -1,0 +1,21 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+
+# Cloudflare Wrangler & local secrets
+.wrangler/
+.dev.vars
+.env
+.env.local
+.env.*.local
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+
+# Local AI skills & non-runtime design/PRD archive
+.agents/
+_local/

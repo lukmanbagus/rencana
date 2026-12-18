@@ -1,0 +1,26 @@
+{
+  "name": "rencana",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lightweight self-hosted project management on Cloudflare (Workers + D1 + R2) with built-in AI Agent & MCP Server.",
+  "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "pnpm --parallel --filter @rencana/web --filter @rencana/worker dev",
+    "dev:worker": "wrangler dev",
+    "dev:web": "pnpm --filter @rencana/web dev",
+    "build": "pnpm --filter @rencana/shared build && pnpm --filter @rencana/web build",
+    "typecheck": "pnpm --filter @rencana/shared typecheck && pnpm --filter @rencana/worker typecheck && pnpm --filter @rencana/web typecheck",
+    "test": "pnpm --filter @rencana/worker test",
+    "db:migrate:local": "wrangler d1 migrations apply rencana-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply rencana-db --remote",
+    "deploy": "pnpm run build && wrangler d1 migrations apply rencana-db --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "wrangler": "^3.109.0"
+  }
+}
