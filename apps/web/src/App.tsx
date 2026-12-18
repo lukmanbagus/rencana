@@ -32,6 +32,8 @@ import {
 import { IssueDetailView } from './components/IssueDetailView';
 import { AgentsPage, CommandPalette, InboxPage, MembersPage, SettingsPage } from './components/WorkspacePages';
 
+declare const __APP_VERSION__: string;
+
 type NavSection = 'inbox' | 'project' | 'members' | 'agents' | 'settings';
 
 export function App() {
@@ -165,23 +167,53 @@ export function App() {
   const members = metaQuery.data?.members || [];
   const issues = issuesQuery.data?.issues || [];
 
-  async function moveIssueState(issueId: string, newStateId: string) {
+  async function moveIssue(
+    issueId: string,
+    newStateId: string,
+    newPosition: number,
+    rebalance?: Array<{ id: string; position: number }>
+  ) {
     // Optimistic update
     qc.setQueryData(['issues', wsId, projId, priorityFilter], (old: any) => {
       if (!old?.issues) return old;
       const st = states.find((s) => s.id === newStateId);
-      return {
-        issues: old.issues.map((i: IssueItem) =>
-          i.id === issueId
-            ? { ...i, state_id: newStateId, state_name: st?.name || i.state_name, state_color: st?.color || i.state_color }
-            : i
+      const posMap = new Map((rebalance || []).map((r) => [r.id, r.position]));
+      const nextIssues = old.issues.map((i: IssueItem) => {
+        if (i.id === issueId) {
+          return {
+            ...i,
+            state_id: newStateId,
+            state_name: st?.name || i.state_name,
+            state_color: st?.color || i.state_color,
+            position: newPosition,
+          };
+        }
+        const rebalancedPos = posMap.get(i.id);
+        return rebalancedPos !== undefined ? { ...i, position: rebalancedPos } : i;
+      });
+      nextIssues.sort((a: IssueItem, b: IssueItem) => (a.position ?? 0) - (b.position ?? 0));
+      return { issues: nextIssues };
+    });
+
+    if (rebalance?.length) {
+      await Promise.all([
+        api(`/api/workspaces/${wsId}/issues/${issueId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ stateId: newStateId, position: newPosition }),
+        }),
+        ...rebalance.map((r) =>
+          api(`/api/workspaces/${wsId}/issues/${r.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ position: r.position }),
+          })
         ),
-      };
-    });
-    await api(`/api/workspaces/${wsId}/issues/${issueId}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ stateId: newStateId }),
-    });
+      ]);
+    } else {
+      await api(`/api/workspaces/${wsId}/issues/${issueId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ stateId: newStateId, position: newPosition }),
+      });
+    }
     qc.invalidateQueries({ queryKey: ['issues', wsId, projId] });
   }
 
@@ -379,28 +411,34 @@ export function App() {
           })}
         </div>
 
-        {/* Bottom User Pill */}
-        <div className="mt-auto flex items-center justify-between rounded-[14px] bg-[var(--bg-muted)]/70 px-2.5 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Avatar name={user.name} size={26} />
-            <div className="min-w-0">
-              <div className="truncate text-xs font-semibold">{user.name}</div>
-              <div className="truncate text-[10px] text-[var(--text-secondary)]">
-                {user.isInstanceAdmin ? 'Admin' : 'Member'}
+        {/* Bottom Version & User Pill */}
+        <div className="mt-auto space-y-1.5 pt-2">
+          <div className="flex items-center justify-between px-3 text-[11px] text-[var(--text-muted)]">
+            <span>Rencana</span>
+            <span className="font-mono-code">v{__APP_VERSION__}</span>
+          </div>
+          <div className="flex items-center justify-between rounded-[14px] bg-[var(--bg-muted)]/70 px-2.5 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Avatar name={user.name} size={26} />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold">{user.name}</div>
+                <div className="truncate text-[10px] text-[var(--text-secondary)]">
+                  {user.isInstanceAdmin ? 'Admin' : 'Member'}
+                </div>
               </div>
             </div>
+            <button
+              type="button"
+              title="Sign out"
+              onClick={async () => {
+                await api('/api/auth/logout', { method: 'POST' });
+                qc.invalidateQueries({ queryKey: ['me'] });
+              }}
+              className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            title="Sign out"
-            onClick={async () => {
-              await api('/api/auth/logout', { method: 'POST' });
-              qc.invalidateQueries({ queryKey: ['me'] });
-            }}
-            className="p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
         </div>
       </aside>
 
@@ -522,7 +560,7 @@ export function App() {
                 states={states}
                 issues={issues}
                 onSelectIssue={setSelectedIssueId}
-                onMoveState={moveIssueState}
+                onMoveIssue={moveIssue}
                 onQuickCreate={(stId) => {
                   setCreateDefaultState(stId);
                   setCreateIssueOpen(true);

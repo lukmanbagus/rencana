@@ -30,6 +30,10 @@ export function IssueDetailView({
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [uploading, setUploading] = useState(false);
 
+  // Title editing
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+
   // Description editing
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState('');
@@ -54,6 +58,19 @@ export function IssueDetailView({
     });
     refreshIssue();
     qc.invalidateQueries({ queryKey: ['issues', workspaceId, projectId] });
+  }
+
+  async function saveTitle(e?: React.FormEvent) {
+    e?.preventDefault();
+    const trimmed = titleDraft.trim();
+    if (!trimmed) {
+      setEditingTitle(false);
+      return;
+    }
+    if (trimmed !== issue?.title) {
+      await patchIssue({ title: trimmed });
+    }
+    setEditingTitle(false);
   }
 
   async function saveDescription() {
@@ -159,7 +176,50 @@ export function IssueDetailView({
         <div className="flex flex-col gap-5 px-2">
           {/* Title & Editable Rich Text Description */}
           <div>
-            <h1 className="text-2xl font-semibold leading-8 text-[var(--text-primary)]">{issue.title}</h1>
+            {editingTitle ? (
+              <form onSubmit={saveTitle} className="flex items-center gap-2">
+                <input
+                  autoFocus
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setEditingTitle(false);
+                  }}
+                  maxLength={300}
+                  aria-label="Work item title"
+                  className="min-w-0 flex-1 rounded-[14px] border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-3 py-1.5 text-2xl font-semibold leading-8 text-[var(--text-primary)] outline-none"
+                />
+                <Button type="button" variant="secondary" className="py-1.5 text-xs" onClick={() => setEditingTitle(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" className="py-1.5 text-xs" disabled={!titleDraft.trim()}>
+                  Save
+                </Button>
+              </form>
+            ) : (
+              <div className="group flex items-start justify-between gap-3 rounded-[14px] px-3 py-1.5 -mx-3 hover:bg-[var(--bg-subtle)]/50 transition">
+                <h1
+                  onClick={() => {
+                    setTitleDraft(issue.title || '');
+                    setEditingTitle(true);
+                  }}
+                  title="Click to edit title"
+                  className="min-w-0 flex-1 cursor-pointer text-2xl font-semibold leading-8 text-[var(--text-primary)]"
+                >
+                  {issue.title}
+                </h1>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTitleDraft(issue.title || '');
+                    setEditingTitle(true);
+                  }}
+                  className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                >
+                  <Pencil className="h-3 w-3" /> Edit
+                </button>
+              </div>
+            )}
             <div className="mt-3">
               {editingDesc ? (
                 <RichTextEditor
