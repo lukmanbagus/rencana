@@ -152,6 +152,9 @@ npx wrangler d1 export rencana-db --remote --output=backup-$(date +%F).sql
 | `pnpm db:migrate:local` | Apply D1 migrations locally |
 | `pnpm deploy:init` | First-time one-command Cloudflare setup & deploy (D1, R2, secrets) |
 | `pnpm deploy` | Build, migrate remote D1, and deploy to Cloudflare |
+| `pnpm reset:local` | Wipe local `.wrangler` state and re-apply D1 migrations |
+| `pnpm reset:remote` | Wipe remote D1 database (with `RESET` confirmation) to restart Setup Wizard |
+| `pnpm reinstall` | Wipe remote D1 and run a fresh `deploy:init` from scratch |
 
 ---
 

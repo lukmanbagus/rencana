@@ -18,7 +18,10 @@
     "db:migrate:local": "wrangler d1 migrations apply rencana-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply rencana-db --remote",
     "deploy:init": "node scripts/deploy-init.mjs",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "reset:local": "node scripts/reset.mjs",
+    "reset:remote": "node scripts/reset.mjs --remote",
+    "reinstall": "node scripts/reset.mjs --remote --reinstall"
   },
   "devDependencies": {
     "typescript": "^5.7.3",
