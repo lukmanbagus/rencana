@@ -322,7 +322,7 @@ mcpRoutes.post('/', async (c) => {
       result: {
         protocolVersion: '2025-03-26',
         capabilities: { tools: {}, resources: {} },
-        serverInfo: { name: 'rencana-mcp', version: '1.0.7' },
+        serverInfo: { name: 'rencana-mcp', version: '1.0.10' },
       },
     });
   }

@@ -7,7 +7,7 @@ const OPENAPI_SPEC = {
   openapi: '3.1.0',
   info: {
     title: 'Rencana REST & MCP API',
-    version: '1.0.7',
+    version: '1.0.10',
     description:
       'Lightweight self-hosted project management API on Cloudflare Workers + D1 + R2. Authenticate with session cookie or `Authorization: Bearer <API_KEY>`.',
   },
@@ -58,7 +58,7 @@ docsRoutes.get('/', (c) => {
 </head>
 <body>
   <div class="wrap">
-    <h1>Rencana REST &amp; MCP API (v1.0.7)</h1>
+    <h1>Rencana REST &amp; MCP API (v1.0.10)</h1>
     <p>OpenAPI JSON: <a href="/docs/openapi.json"><code>/docs/openapi.json</code></a> · Remote MCP: <code>POST /mcp</code></p>
     ${Object.entries(OPENAPI_SPEC.paths)
       .flatMap(([path, methods]) =>

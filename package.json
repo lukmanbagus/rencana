@@ -1,6 +1,6 @@
 {
   "name": "rencana",
-  "version": "1.0.7",
+  "version": "1.0.10",
   "private": true,
   "description": "Lightweight self-hosted project management on Cloudflare (Workers + D1 + R2) with built-in AI Agent & MCP Server.",
   "license": "MIT",
