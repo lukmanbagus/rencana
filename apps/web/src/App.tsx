@@ -54,7 +54,7 @@ export function App() {
   const [wsSlug, setWsSlug] = useState('');
   const [projName, setProjName] = useState('');
   const [projKey, setProjKey] = useState('');
-  const [renamingProj, setRenamingProj] = useState(false);
+  const [renamingProjId, setRenamingProjId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
@@ -221,16 +221,16 @@ export function App() {
     qc.invalidateQueries({ queryKey: ['projects', wsId] });
   }
 
-  async function renameCurrentProject(e: React.FormEvent) {
+  async function submitProjectRename(e: React.FormEvent, targetProjId: string) {
     e.preventDefault();
-    if (!renameDraft.trim() || !projId) return;
-    await api(`/api/workspaces/${wsId}/projects/${projId}`, {
+    if (!renameDraft.trim() || !targetProjId) return;
+    await api(`/api/workspaces/${wsId}/projects/${targetProjId}`, {
       method: 'PATCH',
       body: JSON.stringify({ name: renameDraft.trim() }),
     });
-    setRenamingProj(false);
+    setRenamingProjId(null);
     qc.invalidateQueries({ queryKey: ['projects', wsId] });
-    qc.invalidateQueries({ queryKey: ['project-meta', wsId, projId] });
+    qc.invalidateQueries({ queryKey: ['project-meta', wsId, targetProjId] });
   }
 
   return (
@@ -325,22 +325,56 @@ export function App() {
         <div className="mt-1 space-y-0.5 overflow-y-auto">
           {projects.map((p) => {
             const on = section === 'project' && projId === p.id;
+            const isEditing = renamingProjId === p.id;
             return (
-              <button
+              <div
                 key={p.id}
-                type="button"
-                onClick={() => {
-                  setActiveProjectId(p.id);
-                  setSection('project');
-                  setSelectedIssueId(null);
-                }}
-                className={`flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-sm cursor-pointer ${
+                className={`group flex w-full items-center gap-1.5 rounded-[14px] px-3 py-2 text-sm transition ${
                   on ? 'bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-body)] hover:bg-[var(--bg-muted)]/60'
                 }`}
               >
                 <span style={{ background: p.color || '#FF6B1A' }} className="h-4 w-4 shrink-0 rounded-[6px]" />
-                <span className="truncate">{p.name}</span>
-              </button>
+                {isEditing ? (
+                  <form onSubmit={(e) => submitProjectRename(e, p.id)} className="min-w-0 flex-1">
+                    <input
+                      autoFocus
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProjId(null)}
+                      onBlur={() => setRenamingProjId(null)}
+                      className="w-full rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-xs font-semibold outline-none"
+                    />
+                  </form>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveProjectId(p.id);
+                        setSection('project');
+                        setSelectedIssueId(null);
+                      }}
+                      title={p.name}
+                      className="min-w-0 flex-1 truncate text-left cursor-pointer"
+                    >
+                      {p.name}
+                    </button>
+                    <button
+                      type="button"
+                      title="Rename project"
+                      aria-label={`Rename ${p.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRenameDraft(p.name);
+                        setRenamingProjId(p.id);
+                      }}
+                      className="shrink-0 rounded-md p-1 text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  </>
+                )}
+              </div>
             );
           })}
         </div>
@@ -395,34 +429,34 @@ export function App() {
           <>
             {/* Project Header */}
             <header className="flex flex-wrap items-center gap-3 px-6 py-3">
-              <div className="flex items-center gap-1.5 text-sm">
-                {renamingProj ? (
-                  <form onSubmit={renameCurrentProject} className="flex items-center gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5 text-sm">
+                {renamingProjId === projId ? (
+                  <form onSubmit={(e) => submitProjectRename(e, projId)} className="flex items-center gap-1.5">
                     <input
                       autoFocus
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProj(false)}
-                      onBlur={() => setRenamingProj(false)}
+                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProjId(null)}
+                      onBlur={() => setRenamingProjId(null)}
                       className="w-44 rounded-lg border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-2 py-0.5 text-sm font-semibold outline-none"
                     />
                   </form>
                 ) : (
                   <button
                     type="button"
-                    title="Rename project"
+                    title={currentProj?.name || 'Rename project'}
                     onClick={() => {
                       setRenameDraft(currentProj?.name || '');
-                      setRenamingProj(true);
+                      setRenamingProjId(projId);
                     }}
-                    className="group inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    className="group inline-flex max-w-[200px] items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                   >
-                    <span>{currentProj?.name}</span>
-                    <Pencil className="h-3 w-3 opacity-0 group-hover:opacity-100 transition" />
+                    <span className="truncate">{currentProj?.name}</span>
+                    <Pencil className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-100 transition" />
                   </button>
                 )}
                 <span className="text-[var(--text-secondary)]">/</span>
-                <span className="font-semibold">Work items</span>
+                <span className="shrink-0 font-semibold">Work items</span>
               </div>
 
               <div className="flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] p-1">

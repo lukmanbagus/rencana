@@ -185,17 +185,7 @@ export function IssueDetailView({
                   }
                 />
               ) : (
-                <div className="group relative rounded-[16px] border border-transparent p-2 -mx-2 hover:border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]/40 transition">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDescDraft(issue.description || '');
-                      setEditingDesc(true);
-                    }}
-                    className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:text-[var(--text-primary)] transition cursor-pointer"
-                  >
-                    <Pencil className="h-3 w-3" /> Edit
-                  </button>
+                <div className="group flex items-center justify-between gap-3 rounded-[16px] border border-transparent px-3 py-2.5 -mx-3 hover:border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]/50 transition">
                   <div
                     onClick={() => {
                       if (!issue.description) {
@@ -203,13 +193,23 @@ export function IssueDetailView({
                         setEditingDesc(true);
                       }
                     }}
-                    className={!issue.description ? 'cursor-pointer' : ''}
+                    className={`min-w-0 flex-1 ${!issue.description ? 'cursor-pointer' : ''}`}
                   >
                     <RichTextViewer
                       content={issue.description}
                       emptyText="No description yet. Click to add rich text or images..."
                     />
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDescDraft(issue.description || '');
+                      setEditingDesc(true);
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
                 </div>
               )}
             </div>
@@ -440,13 +440,13 @@ export function IssueDetailView({
         </div>
 
         {/* Right 320px Properties Panel */}
-        <aside className="h-fit space-y-3.5 rounded-[24px] bg-[var(--bg-subtle)] p-5">
-          <div className="flex items-center justify-between text-[13px]">
+        <aside className="h-fit space-y-3.5 rounded-[24px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-5">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">State</span>
             <select
               value={issue.state_id}
               onChange={(e) => patchIssue({ stateId: e.target.value })}
-              className="rounded-full bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium outline-none cursor-pointer"
+              className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition cursor-pointer"
             >
               {states.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -456,12 +456,12 @@ export function IssueDetailView({
             </select>
           </div>
 
-          <div className="flex items-center justify-between text-[13px]">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">Priority</span>
             <select
               value={issue.priority}
               onChange={(e) => patchIssue({ priority: e.target.value as Priority })}
-              className="rounded-full bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium outline-none cursor-pointer"
+              className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition cursor-pointer"
             >
               {Object.entries(PRIORITY_META).map(([k, v]) => (
                 <option key={k} value={k}>
@@ -471,12 +471,12 @@ export function IssueDetailView({
             </select>
           </div>
 
-          <div className="flex items-center justify-between text-[13px]">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">Assignee</span>
             <select
               value={issue.assignee_id || ''}
               onChange={(e) => patchIssue({ assigneeId: e.target.value || null })}
-              className="max-w-[170px] rounded-full bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium outline-none cursor-pointer"
+              className="max-w-[170px] rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition cursor-pointer"
             >
               <option value="">Unassigned</option>
               {members.map((m) => (
@@ -487,12 +487,12 @@ export function IssueDetailView({
             </select>
           </div>
 
-          <div className="flex items-center justify-between text-[13px]">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">Delegate (AI)</span>
             <select
               value={issue.delegate_id || ''}
               onChange={(e) => patchIssue({ delegateId: e.target.value || null })}
-              className="max-w-[170px] rounded-full bg-[var(--avatar-agent-bg)] px-3 py-1 text-xs font-medium text-[var(--avatar-agent-fg)] outline-none cursor-pointer"
+              className="max-w-[170px] rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition cursor-pointer"
             >
               <option value="">None</option>
               {agents.map((a) => (
@@ -503,17 +503,17 @@ export function IssueDetailView({
             </select>
           </div>
 
-          <div className="flex items-center justify-between text-[13px]">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">Due date</span>
             <input
               type="date"
               value={issue.due_date ? new Date(issue.due_date).toISOString().slice(0, 10) : ''}
               onChange={(e) => patchIssue({ dueDate: e.target.value ? new Date(e.target.value).getTime() : null })}
-              className="rounded-full bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium outline-none"
+              className="rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition"
             />
           </div>
 
-          <div className="flex items-center justify-between text-[13px]">
+          <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">Estimate (hrs)</span>
             <input
               type="number"
@@ -521,7 +521,7 @@ export function IssueDetailView({
               step={0.5}
               defaultValue={issue.estimate ?? ''}
               onBlur={(e) => patchIssue({ estimate: e.target.value ? Number(e.target.value) : null })}
-              className="w-20 rounded-full bg-[var(--bg-canvas)] px-3 py-1 text-right text-xs font-medium outline-none"
+              className="w-24 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1.5 text-right text-xs font-medium text-[var(--text-primary)] shadow-2xs outline-none hover:border-[var(--text-muted)] focus:border-[var(--accent-primary)] transition"
             />
           </div>
         </aside>
