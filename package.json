@@ -17,6 +17,7 @@
     "test": "pnpm --filter @rencana/worker test",
     "db:migrate:local": "wrangler d1 migrations apply rencana-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply rencana-db --remote",
+    "deploy:init": "node scripts/deploy-init.mjs",
     "deploy": "pnpm run build && wrangler d1 migrations apply rencana-db --remote && wrangler deploy"
   },
   "devDependencies": {

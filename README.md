@@ -90,20 +90,14 @@ Open `http://localhost:5173`. On first run, the **Setup Wizard** will guide you 
 
 ## Deploying to Cloudflare
 
+No `.env` file is needed for production. Run one command to automatically create your D1 database, R2 bucket, secrets (`SESSION_SECRET` & `ENCRYPTION_KEY`), apply migrations, and deploy:
+
 ```bash
-# 1. Create the D1 database and R2 bucket (one-time)
-npx wrangler d1 create rencana-db
-npx wrangler r2 bucket create rencana-files
-
-# 2. Paste the generated database_id into wrangler.jsonc
-
-# 3. Set production secrets (generate with: openssl rand -hex 32)
-npx wrangler secret put SESSION_SECRET
-npx wrangler secret put ENCRYPTION_KEY
-
-# 4. Build SPA, apply remote D1 migrations, and deploy
-pnpm deploy
+pnpm install
+pnpm deploy:init
 ```
+
+Once deployed, open your `*.workers.dev` URL (or custom domain) to complete the one-time **Setup Wizard**.
 
 To update an existing deployment later:
 
@@ -156,6 +150,7 @@ npx wrangler d1 export rencana-db --remote --output=backup-$(date +%F).sql
 | `pnpm test` | Run automated Vitest suite (auth, tenant isolation, MCP, crypto) |
 | `pnpm build` | Build production frontend bundle |
 | `pnpm db:migrate:local` | Apply D1 migrations locally |
+| `pnpm deploy:init` | First-time one-command Cloudflare setup & deploy (D1, R2, secrets) |
 | `pnpm deploy` | Build, migrate remote D1, and deploy to Cloudflare |
 
 ---
