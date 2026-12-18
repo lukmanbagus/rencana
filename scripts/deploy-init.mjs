@@ -5,9 +5,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const WRANGLER_PATH = resolve(ROOT, 'wrangler.jsonc');
+const WRANGLER_TEMPLATE = resolve(ROOT, 'wrangler.jsonc');
+const WRANGLER_LOCAL = resolve(ROOT, 'wrangler.local.jsonc');
 const DB_NAME = 'rencana-db';
 const BUCKET_NAME = 'rencana-files';
+const CFG_FLAG = '--config wrangler.local.jsonc';
 
 function step(msg) {
   console.log(`\n\x1b[33m▶\x1b[0m ${msg}`);
@@ -44,7 +46,7 @@ if (whoami.status !== 0 || /not authenticated|login/i.test(whoami.stdout + whoam
   ok('Authenticated with Cloudflare.');
 }
 
-// 2. Ensure D1 database exists and update wrangler.jsonc
+// 2. Ensure D1 database exists and write gitignored wrangler.local.jsonc
 step(`Ensuring D1 database "${DB_NAME}" exists...`);
 function findDbId() {
   const list = run('npx wrangler d1 list --json', { capture: true, allowFail: true });
@@ -74,15 +76,10 @@ if (!dbId) {
   ok(`Using existing D1 database ${DB_NAME} (${dbId}).`);
 }
 
-const wranglerContent = readFileSync(WRANGLER_PATH, 'utf-8');
-const updatedWrangler = wranglerContent.replace(
-  /"database_id"\s*:\s*"[^"]*"/,
-  `"database_id": "${dbId}"`
-);
-if (updatedWrangler !== wranglerContent) {
-  writeFileSync(WRANGLER_PATH, updatedWrangler, 'utf-8');
-  ok('Updated database_id in wrangler.jsonc.');
-}
+const templateContent = readFileSync(WRANGLER_TEMPLATE, 'utf-8');
+const localConfig = templateContent.replace(/"database_id"\s*:\s*"[^"]*"/, `"database_id": "${dbId}"`);
+writeFileSync(WRANGLER_LOCAL, localConfig, 'utf-8');
+ok('Wrote gitignored wrangler.local.jsonc (wrangler.jsonc stays untouched).');
 
 // 3. Ensure R2 bucket exists
 step(`Ensuring R2 bucket "${BUCKET_NAME}" exists...`);
@@ -103,19 +100,23 @@ ok('Web bundle built.');
 
 // 5. Apply remote D1 migrations
 step('Applying remote D1 migrations...');
-run(`npx wrangler d1 migrations apply ${DB_NAME} --remote`, { input: 'y\n' });
+run(`npx wrangler d1 migrations apply ${DB_NAME} --remote ${CFG_FLAG}`, { input: 'y\n' });
 ok('Remote D1 migrations applied.');
 
 // 6. Deploy Worker
 step('Deploying Worker to Cloudflare...');
-run('npx wrangler deploy');
+run(`npx wrangler deploy ${CFG_FLAG}`);
 ok('Worker deployed.');
 
 // 7. Auto-generate & set production secrets if missing (no .env file needed!)
 step('Configuring Cloudflare Secrets (SESSION_SECRET & ENCRYPTION_KEY)...');
 let existingSecrets = new Set();
 try {
-  const secList = execSync('npx wrangler secret list --format json', { cwd: ROOT, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const secList = execSync(`npx wrangler secret list --format json ${CFG_FLAG}`, {
+    cwd: ROOT,
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
   const parsed = JSON.parse(secList);
   for (const s of parsed) {
     if (s?.name) existingSecrets.add(s.name);
@@ -133,7 +134,7 @@ if (!existingSecrets.has('ENCRYPTION_KEY')) {
 }
 
 if (Object.keys(secretsToSet).length > 0) {
-  run('npx wrangler secret bulk', { input: JSON.stringify(secretsToSet) });
+  run(`npx wrangler secret bulk ${CFG_FLAG}`, { input: JSON.stringify(secretsToSet) });
   ok(`Generated & stored secrets in Cloudflare: ${Object.keys(secretsToSet).join(', ')}.`);
 } else {
   ok('Secrets SESSION_SECRET and ENCRYPTION_KEY are already configured.');
