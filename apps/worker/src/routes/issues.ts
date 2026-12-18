@@ -128,6 +128,36 @@ issueRoutes.post('/:wsId/issues/:issueId/comments', requireWorkspaceRole(['owner
   return c.json({ comment }, 201);
 });
 
+issueRoutes.patch('/:wsId/issues/:issueId/comments/:commentId', requireWorkspaceRole(['owner', 'admin', 'member', 'guest', 'agent']), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = createCommentSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'Comment body is required' }, 400);
+
+  const role = c.get('workspaceRole');
+  const isAdmin = role === 'owner' || role === 'admin';
+  const svc = new RencanaService(c.env);
+  try {
+    const comment = await svc.updateComment(c.req.param('wsId'), c.req.param('commentId'), c.get('user')!.id, isAdmin, parsed.data.body);
+    if (!comment) return c.json({ error: 'Comment not found' }, 404);
+    return c.json({ comment });
+  } catch {
+    return c.json({ error: 'You can only edit your own comments' }, 403);
+  }
+});
+
+issueRoutes.delete('/:wsId/issues/:issueId/comments/:commentId', requireWorkspaceRole(['owner', 'admin', 'member', 'guest', 'agent']), async (c) => {
+  const role = c.get('workspaceRole');
+  const isAdmin = role === 'owner' || role === 'admin';
+  const svc = new RencanaService(c.env);
+  try {
+    const ok = await svc.deleteComment(c.req.param('wsId'), c.req.param('commentId'), c.get('user')!.id, isAdmin);
+    if (!ok) return c.json({ error: 'Comment not found' }, 404);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ error: 'You can only delete your own comments' }, 403);
+  }
+});
+
 // Attachments (R2 upload & download)
 issueRoutes.post('/:wsId/issues/:issueId/attachments', requireWorkspaceRole(['owner', 'admin', 'member', 'agent']), async (c) => {
   const wsId = c.req.param('wsId');

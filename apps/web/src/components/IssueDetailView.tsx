@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PRIORITY_META, type Priority } from '@rencana/shared';
-import { ArrowLeft, Paperclip, Plus, Send, Trash2 } from 'lucide-react';
+import { ArrowLeft, Paperclip, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import { api, formatShortDate } from '../lib/api';
 import { Avatar, Button, Chip } from './ui';
+import { RichTextEditor, RichTextViewer } from './RichText';
 import type { MemberItem, StateItem } from './ProjectViews';
 
 export function IssueDetailView({
@@ -29,6 +30,14 @@ export function IssueDetailView({
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [uploading, setUploading] = useState(false);
 
+  // Description editing
+  const [editingDesc, setEditingDesc] = useState(false);
+  const [descDraft, setDescDraft] = useState('');
+
+  // Comment editing
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState('');
+
   const { data, isLoading } = useQuery({
     queryKey: ['issue', workspaceId, issueId],
     queryFn: () => api<{ issue: any }>(`/api/workspaces/${workspaceId}/issues/${issueId}`),
@@ -36,25 +45,47 @@ export function IssueDetailView({
 
   const issue = data?.issue;
   const agents = members.filter((m) => m.is_agent);
+  const refreshIssue = () => qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
 
   async function patchIssue(patch: Record<string, unknown>) {
     await api(`/api/workspaces/${workspaceId}/issues/${issueId}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
-    qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
+    refreshIssue();
     qc.invalidateQueries({ queryKey: ['issues', workspaceId, projectId] });
   }
 
-  async function postComment(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveDescription() {
+    await patchIssue({ description: descDraft });
+    setEditingDesc(false);
+  }
+
+  async function postComment() {
     if (!commentBody.trim()) return;
     await api(`/api/workspaces/${workspaceId}/issues/${issueId}/comments`, {
       method: 'POST',
       body: JSON.stringify({ body: commentBody.trim() }),
     });
     setCommentBody('');
-    qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
+    refreshIssue();
+  }
+
+  async function saveEditedComment(commentId: string) {
+    if (!commentDraft.trim()) return;
+    await api(`/api/workspaces/${workspaceId}/issues/${issueId}/comments/${commentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ body: commentDraft.trim() }),
+    });
+    setEditingCommentId(null);
+    setCommentDraft('');
+    refreshIssue();
+  }
+
+  async function deleteComment(commentId: string) {
+    if (!confirm('Delete this comment?')) return;
+    await api(`/api/workspaces/${workspaceId}/issues/${issueId}/comments/${commentId}`, { method: 'DELETE' });
+    refreshIssue();
   }
 
   async function addSubtask(e: React.FormEvent) {
@@ -65,7 +96,7 @@ export function IssueDetailView({
       body: JSON.stringify({ title: subtaskTitle.trim(), parentId: issueId }),
     });
     setSubtaskTitle('');
-    qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
+    refreshIssue();
   }
 
   async function uploadFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -79,7 +110,7 @@ export function IssueDetailView({
         method: 'POST',
         body: form,
       });
-      qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
+      refreshIssue();
     } finally {
       setUploading(false);
     }
@@ -99,20 +130,20 @@ export function IssueDetailView({
   const doneSubs = (issue.subtasks || []).filter((s: any) => s.state_category === 'completed').length;
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
+    <div className="rencana-view-enter flex flex-1 flex-col overflow-hidden">
       {/* Header */}
       <div className="flex h-16 items-center gap-3 px-6">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-muted)] cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-muted)] active:scale-[0.98] transition cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" /> Back
         </button>
         <span className="text-sm text-[var(--text-secondary)]">{issue.project_name} / Work items /</span>
         <span className="font-mono-code text-xs text-[var(--text-secondary)]">{issue.issue_key}</span>
         <div className="ml-auto flex items-center gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)]">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs font-medium hover:bg-[var(--bg-subtle)] transition">
             <Paperclip className="h-3.5 w-3.5" />
             {uploading ? 'Uploading...' : 'Attach file'}
             <input type="file" className="hidden" onChange={uploadFile} />
@@ -126,11 +157,62 @@ export function IssueDetailView({
       {/* Two-column body */}
       <div className="grid flex-1 grid-cols-1 gap-4 overflow-y-auto px-6 pb-6 lg:grid-cols-[1fr_320px]">
         <div className="flex flex-col gap-5 px-2">
+          {/* Title & Editable Rich Text Description */}
           <div>
             <h1 className="text-2xl font-semibold leading-8 text-[var(--text-primary)]">{issue.title}</h1>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[var(--text-body)]">
-              {issue.description || 'No description provided yet.'}
-            </p>
+            <div className="mt-3">
+              {editingDesc ? (
+                <RichTextEditor
+                  value={descDraft}
+                  onChange={setDescDraft}
+                  rows={5}
+                  workspaceId={workspaceId}
+                  issueId={issueId}
+                  onImageUploaded={refreshIssue}
+                  placeholder="Write description... paste or attach images (stored in R2)"
+                  footer={
+                    <>
+                      <span className="text-[11px] text-[var(--text-secondary)]">Markdown &amp; R2 image paste supported</span>
+                      <div className="flex gap-2">
+                        <Button variant="secondary" className="py-1 text-xs" onClick={() => setEditingDesc(false)}>
+                          Cancel
+                        </Button>
+                        <Button variant="primary" className="py-1 text-xs" onClick={saveDescription}>
+                          Save description
+                        </Button>
+                      </div>
+                    </>
+                  }
+                />
+              ) : (
+                <div className="group relative rounded-[16px] border border-transparent p-2 -mx-2 hover:border-[var(--border-subtle)] hover:bg-[var(--bg-subtle)]/40 transition">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDescDraft(issue.description || '');
+                      setEditingDesc(true);
+                    }}
+                    className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:text-[var(--text-primary)] transition cursor-pointer"
+                  >
+                    <Pencil className="h-3 w-3" /> Edit
+                  </button>
+                  <div
+                    onClick={() => {
+                      if (!issue.description) {
+                        setDescDraft('');
+                        setEditingDesc(true);
+                      }
+                    }}
+                    className={!issue.description ? 'cursor-pointer' : ''}
+                  >
+                    <RichTextViewer
+                      content={issue.description}
+                      emptyText="No description yet. Click to add rich text or images..."
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Attachments */}
@@ -146,7 +228,7 @@ export function IssueDetailView({
                     href={`/api/workspaces/${workspaceId}/attachments/${att.id}/download`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent-primary)]"
+                    className="inline-flex items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--accent-primary)] transition"
                   >
                     <Paperclip className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
                     {att.filename}
@@ -180,9 +262,9 @@ export function IssueDetailView({
                           method: 'PATCH',
                           body: JSON.stringify({ stateId: target }),
                         });
-                        qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
+                        refreshIssue();
                       }}
-                      className={`grid h-[18px] w-[18px] place-items-center rounded-[6px] border text-[11px] font-bold cursor-pointer ${
+                      className={`grid h-[18px] w-[18px] place-items-center rounded-[6px] border text-[11px] font-bold transition cursor-pointer ${
                         isDone
                           ? 'border-green-500 bg-green-500 text-white'
                           : 'border-[var(--text-muted)] bg-transparent'
@@ -212,7 +294,7 @@ export function IssueDetailView({
           </div>
 
           {/* Activity Tabs */}
-          <div className="border-b border-[var(--border-default)] flex gap-5">
+          <div className="flex gap-5 border-b border-[var(--border-default)]">
             {[
               ['comments', `Comments ${(issue.comments || []).length}`],
               ['activity', `Activity ${(issue.activity || []).length}`],
@@ -222,10 +304,10 @@ export function IssueDetailView({
                 key={k}
                 type="button"
                 onClick={() => setTab(k as any)}
-                className={`pb-2.5 text-[13px] cursor-pointer ${
+                className={`pb-2.5 text-[13px] transition cursor-pointer ${
                   tab === k
                     ? 'border-b-[3px] border-[var(--accent-vibrant)] font-semibold text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {lbl}
@@ -236,33 +318,84 @@ export function IssueDetailView({
           {tab === 'comments' && (
             <div className="space-y-3">
               {(issue.comments || []).map((cm: any) => (
-                <div key={cm.id} className="flex gap-2.5">
+                <div key={cm.id} className="group flex gap-2.5">
                   <Avatar name={cm.author_name} isAgent={Boolean(cm.author_is_agent)} size={28} />
                   <div className="flex-1 rounded-[18px] bg-[var(--bg-subtle)] px-4 py-3">
-                    <div className="mb-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-                      <span className="font-semibold text-[var(--text-primary)]">{cm.author_name}</span>
-                      {Boolean(cm.author_is_agent) && <Chip dark>AI AGENT</Chip>}
-                      <span>· {formatShortDate(cm.created_at)}</span>
+                    <div className="mb-1 flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-[var(--text-primary)]">{cm.author_name}</span>
+                        {Boolean(cm.author_is_agent) && <Chip dark>AI AGENT</Chip>}
+                        <span>· {formatShortDate(cm.created_at)}</span>
+                        {cm.edited_at && <span className="italic text-[11px]">(edited)</span>}
+                      </div>
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                        <button
+                          type="button"
+                          title="Edit comment"
+                          onClick={() => {
+                            setEditingCommentId(cm.id);
+                            setCommentDraft(cm.body);
+                          }}
+                          className="rounded-md p-1 hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete comment"
+                          onClick={() => deleteComment(cm.id)}
+                          className="rounded-md p-1 hover:bg-[var(--bg-canvas)] hover:text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <p className="whitespace-pre-wrap text-sm leading-5 text-[var(--text-primary)]">{cm.body}</p>
+
+                    {editingCommentId === cm.id ? (
+                      <div className="mt-2">
+                        <RichTextEditor
+                          value={commentDraft}
+                          onChange={setCommentDraft}
+                          rows={3}
+                          workspaceId={workspaceId}
+                          issueId={issueId}
+                          onImageUploaded={refreshIssue}
+                          footer={
+                            <div className="ml-auto flex gap-2">
+                              <Button variant="secondary" className="py-1 text-xs" onClick={() => setEditingCommentId(null)}>
+                                Cancel
+                              </Button>
+                              <Button variant="primary" className="py-1 text-xs" onClick={() => saveEditedComment(cm.id)}>
+                                Save
+                              </Button>
+                            </div>
+                          }
+                        />
+                      </div>
+                    ) : (
+                      <RichTextViewer content={cm.body} />
+                    )}
                   </div>
                 </div>
               ))}
 
-              <form
-                onSubmit={postComment}
-                className="flex items-center gap-2 rounded-[20px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 pl-4"
-              >
-                <input
-                  value={commentBody}
-                  onChange={(e) => setCommentBody(e.target.value)}
-                  placeholder="Write a comment… type @ to mention someone or an agent"
-                  className="flex-1 bg-transparent text-sm outline-none"
-                />
-                <Button type="submit" variant="primary" className="py-1.5">
-                  <Send className="h-3.5 w-3.5" /> Send
-                </Button>
-              </form>
+              <RichTextEditor
+                value={commentBody}
+                onChange={setCommentBody}
+                rows={3}
+                workspaceId={workspaceId}
+                issueId={issueId}
+                onImageUploaded={refreshIssue}
+                placeholder="Write a comment… type @ to mention or paste an image (R2)"
+                footer={
+                  <>
+                    <span className="text-[11px] text-[var(--text-secondary)]">Supports Markdown &amp; R2 images</span>
+                    <Button variant="primary" className="py-1.5" onClick={postComment} disabled={!commentBody.trim()}>
+                      <Send className="h-3.5 w-3.5" /> Send
+                    </Button>
+                  </>
+                }
+              />
             </div>
           )}
 

@@ -293,18 +293,20 @@ export function AgentsPage({ workspaceId }: { workspaceId: string }) {
         ))}
       </div>
 
-      {/* MCP Connection Panel */}
-      <div className="mt-6 rounded-[24px] bg-[#111827] p-6 text-white">
+      {/* MCP Connection Panel (theme-adaptive Light & Dark) */}
+      <div className="mt-6 rounded-[24px] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-6 text-[var(--text-primary)]">
         <h2 className="text-lg font-semibold">Remote MCP Server (Streamable HTTP)</h2>
-        <p className="mt-1 text-xs text-gray-400">
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
           Connect Claude Code, Cursor, or any MCP client directly to your Cloudflare Worker endpoint.
         </p>
 
         {createdKey && (
-          <div className="mt-4 rounded-[14px] border border-orange-500/40 bg-[#1E2026] p-3.5">
-            <div className="mb-1.5 text-xs font-semibold text-orange-300">New Agent API Key (shown once — save it now!)</div>
+          <div className="mt-4 rounded-[14px] border border-[var(--accent-primary)]/40 bg-[var(--bg-surface)] p-3.5 shadow-xs">
+            <div className="mb-1.5 text-xs font-semibold text-[var(--accent-primary-dark)]">
+              New Agent API Key (shown once — save it now!)
+            </div>
             <div className="flex items-center justify-between gap-2">
-              <code className="font-mono-code break-all text-xs text-orange-200">{createdKey}</code>
+              <code className="font-mono-code break-all text-xs text-[var(--text-primary)]">{createdKey}</code>
               <Button variant="primary" className="shrink-0 py-1.5 text-xs" onClick={() => copyText(createdKey)}>
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />} Copy Key
               </Button>
@@ -312,9 +314,9 @@ export function AgentsPage({ workspaceId }: { workspaceId: string }) {
           </div>
         )}
 
-        <div className="mt-4 rounded-[14px] border border-[#2E3138] bg-[#1E2026] p-4">
+        <div className="mt-4 rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
           <div className="flex items-center justify-between gap-3">
-            <code className="font-mono-code break-all text-xs text-green-400">
+            <code className="font-mono-code break-all text-xs text-[var(--text-primary)]">
               {`claude mcp add --transport http rencana ${mcpUrl} --header "Authorization: Bearer ${createdKey || '<AGENT_API_KEY>'}"`}
             </code>
             <Button
@@ -602,16 +604,18 @@ export function SettingsPage({
                   key={id}
                   type="button"
                   onClick={() => setProvider(id)}
-                  className={`rounded-[20px] border-2 p-4 text-left transition cursor-pointer ${
+                  className={`rounded-[20px] border p-4 text-left transition-all duration-150 active:scale-[0.99] cursor-pointer ${
                     sel
-                      ? 'border-[var(--accent-primary)] bg-orange-50/50 dark:bg-orange-950/20'
-                      : 'border-[var(--border-default)] bg-[var(--bg-subtle)]'
+                      ? 'border-[var(--accent-primary)] bg-[var(--bg-surface)] ring-2 ring-[var(--accent-primary)]/15 shadow-sm'
+                      : 'border-[var(--border-default)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-surface)]/80'
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold">{title}</span>
+                    <span className={`font-semibold ${sel ? 'text-[var(--text-primary)]' : 'text-[var(--text-body)]'}`}>
+                      {title}
+                    </span>
                     <span
-                      className={`grid h-4 w-4 place-items-center rounded-full border ${
+                      className={`grid h-4 w-4 place-items-center rounded-full border transition ${
                         sel ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)]' : 'border-[var(--text-muted)]'
                       }`}
                     >

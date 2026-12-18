@@ -250,4 +250,54 @@ describe('Rencana Worker API, Multi-Tenant Isolation & MCP Server', () => {
     expect(saved.config.hasApiKey).toBe(true);
     expect(saved.config.apiKeyMasked).not.toContain('super_secret');
   });
+
+  it('renames projects and edits/deletes comments with proper workspace scoping', async () => {
+    const initRes = await req('/api/setup/init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Admin', email: 'admin@example.com', instanceName: 'Rencana' }),
+    });
+    const cookie = extractCookie(initRes);
+    const { workspace } = await json(initRes);
+    const { projects } = await json(await req(`/api/workspaces/${workspace.id}/projects`, { headers: { Cookie: cookie } }));
+    const projId = projects[0].id;
+
+    // Rename project
+    const renameRes = await req(`/api/workspaces/${workspace.id}/projects/${projId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ name: 'Client Website v2' }),
+    });
+    expect(renameRes.status).toBe(200);
+    expect((await json(renameRes)).project.name).toBe('Client Website v2');
+
+    // Create, edit, and delete comment
+    const { issues } = await json(
+      await req(`/api/workspaces/${workspace.id}/projects/${projId}/issues`, { headers: { Cookie: cookie } })
+    );
+    const issueId = issues[0].id;
+
+    const c1 = await json(
+      await req(`/api/workspaces/${workspace.id}/issues/${issueId}/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        body: JSON.stringify({ body: 'Initial **comment**' }),
+      })
+    );
+    const editRes = await req(`/api/workspaces/${workspace.id}/issues/${issueId}/comments/${c1.comment.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ body: 'Updated **comment**' }),
+    });
+    expect(editRes.status).toBe(200);
+    const edited = await json(editRes);
+    expect(edited.comment.body).toBe('Updated **comment**');
+    expect(edited.comment.edited_at).toBeTruthy();
+
+    const delRes = await req(`/api/workspaces/${workspace.id}/issues/${issueId}/comments/${c1.comment.id}`, {
+      method: 'DELETE',
+      headers: { Cookie: cookie },
+    });
+    expect(delRes.status).toBe(200);
+  });
 });

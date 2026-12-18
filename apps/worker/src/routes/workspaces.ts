@@ -82,6 +82,22 @@ workspaceRoutes.post('/:wsId/projects', requireWorkspaceRole(['owner', 'admin', 
   }
 });
 
+workspaceRoutes.patch('/:wsId/projects/:projId', requireWorkspaceRole(['owner', 'admin', 'member']), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const name = typeof body.name === 'string' ? body.name.trim() : undefined;
+  if (name !== undefined && (!name || name.length > 80)) {
+    return c.json({ error: 'Project name must be 1–80 characters' }, 400);
+  }
+  const svc = new RencanaService(c.env);
+  const project = await svc.updateProject(c.req.param('wsId'), c.req.param('projId'), {
+    name,
+    description: typeof body.description === 'string' ? body.description : undefined,
+    color: typeof body.color === 'string' ? body.color : undefined,
+  });
+  if (!project) return c.json({ error: 'Project not found' }, 404);
+  return c.json({ project });
+});
+
 workspaceRoutes.get('/:wsId/projects/:projId/meta', requireWorkspaceRole(), async (c) => {
   const wsId = c.req.param('wsId');
   const projId = c.req.param('projId');

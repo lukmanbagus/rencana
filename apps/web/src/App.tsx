@@ -9,6 +9,7 @@ import {
   Inbox,
   Kanban,
   LogOut,
+  Pencil,
   Plus,
   Search,
   Settings,
@@ -53,6 +54,8 @@ export function App() {
   const [wsSlug, setWsSlug] = useState('');
   const [projName, setProjName] = useState('');
   const [projKey, setProjKey] = useState('');
+  const [renamingProj, setRenamingProj] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -218,6 +221,18 @@ export function App() {
     qc.invalidateQueries({ queryKey: ['projects', wsId] });
   }
 
+  async function renameCurrentProject(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameDraft.trim() || !projId) return;
+    await api(`/api/workspaces/${wsId}/projects/${projId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: renameDraft.trim() }),
+    });
+    setRenamingProj(false);
+    qc.invalidateQueries({ queryKey: ['projects', wsId] });
+    qc.invalidateQueries({ queryKey: ['project-meta', wsId, projId] });
+  }
+
   return (
     <div className="flex h-screen w-screen gap-3 overflow-hidden bg-[var(--bg-canvas)] p-3">
       {/* Left Sidebar (228px, Warm Stone) */}
@@ -381,7 +396,32 @@ export function App() {
             {/* Project Header */}
             <header className="flex flex-wrap items-center gap-3 px-6 py-3">
               <div className="flex items-center gap-1.5 text-sm">
-                <span className="text-[var(--text-secondary)]">{currentProj?.name} /</span>
+                {renamingProj ? (
+                  <form onSubmit={renameCurrentProject} className="flex items-center gap-1.5">
+                    <input
+                      autoFocus
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProj(false)}
+                      onBlur={() => setRenamingProj(false)}
+                      className="w-44 rounded-lg border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-2 py-0.5 text-sm font-semibold outline-none"
+                    />
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    title="Rename project"
+                    onClick={() => {
+                      setRenameDraft(currentProj?.name || '');
+                      setRenamingProj(true);
+                    }}
+                    className="group inline-flex items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                  >
+                    <span>{currentProj?.name}</span>
+                    <Pencil className="h-3 w-3 opacity-0 group-hover:opacity-100 transition" />
+                  </button>
+                )}
+                <span className="text-[var(--text-secondary)]">/</span>
                 <span className="font-semibold">Work items</span>
               </div>
 

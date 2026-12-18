@@ -421,6 +421,29 @@ export class RencanaService {
     return (await this.getProject(params.workspaceId, id))!;
   }
 
+  async updateProject(workspaceId: string, projectId: string, patch: { name?: string; description?: string; color?: string }) {
+    const sets: string[] = [];
+    const args: unknown[] = [];
+    if (patch.name !== undefined) {
+      sets.push('name = ?');
+      args.push(patch.name.trim());
+    }
+    if (patch.description !== undefined) {
+      sets.push('description = ?');
+      args.push(patch.description);
+    }
+    if (patch.color !== undefined) {
+      sets.push('color = ?');
+      args.push(patch.color);
+    }
+    if (!sets.length) return this.getProject(workspaceId, projectId);
+    await this.db
+      .prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND workspace_id = ?`)
+      .bind(...args, projectId, workspaceId)
+      .run();
+    return this.getProject(workspaceId, projectId);
+  }
+
   async listStates(workspaceId: string, projectId: string) {
     const { results } = await this.db
       .prepare('SELECT * FROM states WHERE workspace_id = ? AND project_id = ? ORDER BY position ASC')
@@ -943,6 +966,38 @@ export class RencanaService {
       )
       .bind(id)
       .first();
+  }
+
+  async updateComment(workspaceId: string, commentId: string, actorId: string, isAdmin: boolean, body: string) {
+    const existing = await this.db
+      .prepare('SELECT id, author_id FROM comments WHERE id = ? AND workspace_id = ?')
+      .bind(commentId, workspaceId)
+      .first<{ id: string; author_id: string }>();
+    if (!existing) return null;
+    if (existing.author_id !== actorId && !isAdmin) throw new Error('Forbidden');
+    await this.db
+      .prepare('UPDATE comments SET body = ?, edited_at = ? WHERE id = ? AND workspace_id = ?')
+      .bind(body, Date.now(), commentId, workspaceId)
+      .run();
+    return this.db
+      .prepare(
+        `SELECT c.*, u.name as author_name, u.is_agent as author_is_agent
+         FROM comments c JOIN users u ON u.id = c.author_id
+         WHERE c.id = ?`
+      )
+      .bind(commentId)
+      .first();
+  }
+
+  async deleteComment(workspaceId: string, commentId: string, actorId: string, isAdmin: boolean) {
+    const existing = await this.db
+      .prepare('SELECT id, author_id FROM comments WHERE id = ? AND workspace_id = ?')
+      .bind(commentId, workspaceId)
+      .first<{ id: string; author_id: string }>();
+    if (!existing) return false;
+    if (existing.author_id !== actorId && !isAdmin) throw new Error('Forbidden');
+    await this.db.prepare('DELETE FROM comments WHERE id = ? AND workspace_id = ?').bind(commentId, workspaceId).run();
+    return true;
   }
 
   // --- Attachments (R2) ---

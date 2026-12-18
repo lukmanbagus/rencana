@@ -109,7 +109,7 @@ export function Button({
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
 }) {
   const base =
-    'inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+    'inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
   const styles =
     variant === 'primary'
       ? 'bg-[var(--accent-primary)] text-white font-semibold hover:opacity-95'
@@ -147,7 +147,7 @@ export function Modal({
       onClick={onClose}
     >
       <div
-        className={`w-full ${widthClass} rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-6 shadow-2xl`}
+        className={`rencana-modal-enter w-full ${widthClass} rounded-[24px] bg-[var(--bg-surface)] border border-[var(--border-default)] p-6 shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-4">

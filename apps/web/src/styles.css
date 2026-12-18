@@ -63,9 +63,55 @@ body {
 
 .rencana-card-shadow {
   box-shadow: 0 2px 6px rgba(17, 24, 39, 0.06);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
+}
+
+.rencana-card-shadow:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(17, 24, 39, 0.08);
 }
 
 .rencana-drag-shadow {
   box-shadow: 0 12px 28px rgba(255, 107, 26, 0.25);
   outline: 2px solid var(--accent-soft);
+}
+
+@keyframes rencanaFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rencanaModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.rencana-view-enter {
+  animation: rencanaFadeSlide 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rencana-modal-enter {
+  animation: rencanaModalIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rencana-view-enter,
+  .rencana-modal-enter {
+    animation: none;
+  }
+  .rencana-card-shadow:hover {
+    transform: none;
+  }
 }

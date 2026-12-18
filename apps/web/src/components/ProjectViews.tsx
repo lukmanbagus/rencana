@@ -63,7 +63,7 @@ export function KanbanView({
   const visibleStates = states.filter((s) => s.category !== 'canceled');
 
   return (
-    <div className="flex flex-1 gap-3.5 overflow-x-auto px-6 pb-6 pt-2">
+    <div className="rencana-view-enter flex flex-1 gap-3.5 overflow-x-auto px-6 pb-6 pt-2">
       {visibleStates.map((st) => {
         const colIssues = issues.filter((i) => i.state_id === st.id);
         const isOver = overStateId === st.id;
