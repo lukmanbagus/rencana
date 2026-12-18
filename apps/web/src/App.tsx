@@ -54,7 +54,7 @@ export function App() {
   const [wsSlug, setWsSlug] = useState('');
   const [projName, setProjName] = useState('');
   const [projKey, setProjKey] = useState('');
-  const [renamingProjId, setRenamingProjId] = useState<string | null>(null);
+  const [renamingProj, setRenamingProj] = useState<{ id: string; where: 'sidebar' | 'header' } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
@@ -228,7 +228,7 @@ export function App() {
       method: 'PATCH',
       body: JSON.stringify({ name: renameDraft.trim() }),
     });
-    setRenamingProjId(null);
+    setRenamingProj(null);
     qc.invalidateQueries({ queryKey: ['projects', wsId] });
     qc.invalidateQueries({ queryKey: ['project-meta', wsId, targetProjId] });
   }
@@ -325,7 +325,7 @@ export function App() {
         <div className="mt-1 space-y-0.5 overflow-y-auto">
           {projects.map((p) => {
             const on = section === 'project' && projId === p.id;
-            const isEditing = renamingProjId === p.id;
+            const isEditing = renamingProj?.id === p.id && renamingProj?.where === 'sidebar';
             return (
               <div
                 key={p.id}
@@ -340,8 +340,8 @@ export function App() {
                       autoFocus
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProjId(null)}
-                      onBlur={() => setRenamingProjId(null)}
+                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProj(null)}
+                      onBlur={() => setRenamingProj(null)}
                       className="w-full rounded-md border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-xs font-semibold outline-none"
                     />
                   </form>
@@ -366,7 +366,7 @@ export function App() {
                       onClick={(e) => {
                         e.stopPropagation();
                         setRenameDraft(p.name);
-                        setRenamingProjId(p.id);
+                        setRenamingProj({ id: p.id, where: 'sidebar' });
                       }}
                       className="shrink-0 rounded-md p-1 text-[var(--text-secondary)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition cursor-pointer"
                     >
@@ -430,14 +430,14 @@ export function App() {
             {/* Project Header */}
             <header className="flex flex-wrap items-center gap-3 px-6 py-3">
               <div className="flex min-w-0 items-center gap-1.5 text-sm">
-                {renamingProjId === projId ? (
+                {renamingProj?.id === projId && renamingProj?.where === 'header' ? (
                   <form onSubmit={(e) => submitProjectRename(e, projId)} className="flex items-center gap-1.5">
                     <input
                       autoFocus
                       value={renameDraft}
                       onChange={(e) => setRenameDraft(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProjId(null)}
-                      onBlur={() => setRenamingProjId(null)}
+                      onKeyDown={(e) => e.key === 'Escape' && setRenamingProj(null)}
+                      onBlur={() => setRenamingProj(null)}
                       className="w-44 rounded-lg border border-[var(--accent-primary)] bg-[var(--bg-surface)] px-2 py-0.5 text-sm font-semibold outline-none"
                     />
                   </form>
@@ -447,7 +447,7 @@ export function App() {
                     title={currentProj?.name || 'Rename project'}
                     onClick={() => {
                       setRenameDraft(currentProj?.name || '');
-                      setRenamingProjId(projId);
+                      setRenamingProj({ id: projId, where: 'header' });
                     }}
                     className="group inline-flex max-w-[200px] items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
                   >
