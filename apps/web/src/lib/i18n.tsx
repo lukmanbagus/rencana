@@ -122,6 +122,18 @@ const DICT = {
     'issue.saveDesc': 'Save description',
     'issue.send': 'Send',
     'issue.noDesc': 'No description yet. Click to add rich text or generate with AI...',
+    'issue.showMore': 'Show more',
+    'issue.showLess': 'Show less',
+    'issue.readMode': 'Read mode',
+    'reader.title': 'Reading Mode',
+    'reader.play': 'Auto-slide',
+    'reader.pause': 'Pause',
+    'reader.restart': 'Restart',
+    'reader.speed': 'Speed',
+    'reader.backToTop': 'Back to top',
+    'reader.textSize': 'Text size',
+    'reader.endReached': 'Reached end',
+    'reader.shortcutHint': 'Space play/pause · ↑↓ speed · ESC close',
 
     // AI Description Generator
     'ai.generateWithAi': 'Generate with AI',
@@ -150,6 +162,12 @@ const DICT = {
     'members.inviteDesc': 'One-time invite link, valid for 7 days.',
     'members.sendInvite': 'Send Invitation',
     'members.pending': 'Pending Invitations',
+    'members.removeTitle': 'Remove Member',
+    'members.removeBtn': 'Remove member',
+    'members.removing': 'Removing...',
+    'members.removePreserveNote': 'Work items created by or assigned to this member, including all their comments and activity history, will remain intact and will not be deleted.',
+    'members.removedToast': 'Member removed. Their work items and comments were preserved.',
+    'members.former': 'Former member',
 
     // Agents & AI Connection
     'agents.title': 'AI Agents & Connections',
@@ -324,6 +342,18 @@ const DICT = {
     'issue.saveDesc': 'Simpan deskripsi',
     'issue.send': 'Kirim',
     'issue.noDesc': 'Belum ada deskripsi. Klik untuk menulis atau generate dengan AI...',
+    'issue.showMore': 'Selengkapnya',
+    'issue.showLess': 'Lebih sedikit',
+    'issue.readMode': 'Mode baca',
+    'reader.title': 'Mode Baca',
+    'reader.play': 'Auto-slide',
+    'reader.pause': 'Jeda',
+    'reader.restart': 'Ulangi',
+    'reader.speed': 'Kecepatan',
+    'reader.backToTop': 'Ke atas',
+    'reader.textSize': 'Ukuran teks',
+    'reader.endReached': 'Akhir dokumen',
+    'reader.shortcutHint': 'Spasi mulai/jeda · ↑↓ kecepatan · ESC tutup',
 
     // AI Description Generator
     'ai.generateWithAi': 'Generate dengan AI',
@@ -352,6 +382,12 @@ const DICT = {
     'members.inviteDesc': 'Tautan undangan sekali pakai, berlaku 7 hari.',
     'members.sendInvite': 'Kirim Undangan',
     'members.pending': 'Undangan Tertunda',
+    'members.removeTitle': 'Hapus Anggota',
+    'members.removeBtn': 'Hapus anggota',
+    'members.removing': 'Menghapus...',
+    'members.removePreserveNote': 'Work item yang dibuat atau ditugaskan ke anggota ini, termasuk seluruh komentar dan riwayat aktivitasnya, akan tetap tersimpan dan tidak ikut terhapus.',
+    'members.removedToast': 'Anggota dihapus. Work item dan komentarnya tetap tersimpan.',
+    'members.former': 'Mantan anggota',
 
     // Agents & AI Connection
     'agents.title': 'Agen AI & Koneksi',

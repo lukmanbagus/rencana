@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { PRIORITY_META, type Priority } from '@rencana/shared';
-import { ArrowLeft, Check, Copy, Paperclip, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Check, ChevronDown, Copy, Paperclip, Pencil, Plus, Send, Trash2 } from 'lucide-react';
 import { api, avatarUrlFor, formatShortDate } from '../lib/api';
 import { useI18n } from '../lib/i18n';
 import { Avatar, Button, Chip, StateDot } from './ui';
 import { RichTextEditor, RichTextViewer } from './RichText';
 import { AiDescriptionGenerator } from './AiDescriptionGenerator';
+import { DescriptionReaderModal } from './DescriptionReaderModal';
 import { TablerSparkles } from './TablerIcons';
 import type { MemberItem, StateItem } from './ProjectViews';
+
+const DESC_COLLAPSED_HEIGHT = 400;
 
 export function IssueDetailView({
   workspaceId,
@@ -41,10 +44,14 @@ export function IssueDetailView({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
 
-  // Description editing
+  // Description editing, show more/less (400px), and reading mode popup
   const [editingDesc, setEditingDesc] = useState(false);
   const [descDraft, setDescDraft] = useState('');
   const [openAiOnEdit, setOpenAiOnEdit] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
+  const [descOverflows, setDescOverflows] = useState(false);
+  const [readerOpen, setReaderOpen] = useState(false);
+  const descContentRef = useRef<HTMLDivElement>(null);
 
   // Comment editing
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
@@ -58,6 +65,33 @@ export function IssueDetailView({
   const issue = data?.issue;
   const agents = members.filter((m) => m.is_agent);
   const refreshIssue = () => qc.invalidateQueries({ queryKey: ['issue', workspaceId, issueId] });
+
+  // Reset collapse state when switching work items
+  useEffect(() => {
+    setDescExpanded(false);
+    setReaderOpen(false);
+  }, [issueId]);
+
+  // Measure rendered description height to show "Show more" only when > 400px
+  useEffect(() => {
+    if (editingDesc || !issue?.description) {
+      setDescOverflows(false);
+      return;
+    }
+    const el = descContentRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      setDescOverflows(el.scrollHeight > DESC_COLLAPSED_HEIGHT + 8);
+    };
+    measure();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, [issue?.description, editingDesc]);
 
   async function patchIssue(patch: Record<string, unknown>) {
     await api(`/api/workspaces/${workspaceId}/issues/${issueId}`, {
@@ -318,43 +352,85 @@ export function IssueDetailView({
                     <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                       {t('issue.description')}
                     </span>
-                    <div className="flex shrink-0 items-center gap-1.5 opacity-100 transition-opacity duration-150 md:opacity-0 md:group-hover:opacity-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDescDraft(issue.description || '');
-                          setOpenAiOnEdit(true);
-                          setEditingDesc(true);
-                        }}
-                        className="rencana-press inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary-dark)] hover:border-[var(--accent-primary)]/60 cursor-pointer"
-                      >
-                        <TablerSparkles size={12} /> AI
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDescDraft(issue.description || '');
-                          setOpenAiOnEdit(false);
-                          setEditingDesc(true);
-                        }}
-                        className="rencana-press inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                      >
-                        <Pencil className="h-3 w-3" /> {t('common.edit')}
-                      </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {issue.description?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => setReaderOpen(true)}
+                          className="rencana-press inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-body)] hover:border-[var(--accent-primary)]/50 hover:text-[var(--accent-primary-dark)] cursor-pointer"
+                        >
+                          <BookOpen className="h-3 w-3" /> {t('issue.readMode')}
+                        </button>
+                      )}
+                      <div className="flex items-center gap-1.5 opacity-100 transition-opacity duration-150 md:opacity-0 md:group-hover:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDescDraft(issue.description || '');
+                            setOpenAiOnEdit(true);
+                            setEditingDesc(true);
+                          }}
+                          className="rencana-press inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent-primary-dark)] hover:border-[var(--accent-primary)]/60 cursor-pointer"
+                        >
+                          <TablerSparkles size={12} /> AI
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDescDraft(issue.description || '');
+                            setOpenAiOnEdit(false);
+                            setEditingDesc(true);
+                          }}
+                          className="rencana-press inline-flex items-center gap-1 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" /> {t('common.edit')}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                  <div
-                    onClick={() => {
-                      if (!issue.description) {
-                        setDescDraft('');
-                        setOpenAiOnEdit(false);
-                        setEditingDesc(true);
-                      }
-                    }}
-                    className={`min-w-0 ${!issue.description ? 'cursor-pointer' : ''}`}
-                  >
-                    <RichTextViewer content={issue.description} emptyText={t('issue.noDesc')} />
+                  <div className="relative">
+                    <div
+                      ref={descContentRef}
+                      onClick={() => {
+                        if (!issue.description) {
+                          setDescDraft('');
+                          setOpenAiOnEdit(false);
+                          setEditingDesc(true);
+                        }
+                      }}
+                      style={!descExpanded && descOverflows ? { maxHeight: `${DESC_COLLAPSED_HEIGHT}px` } : undefined}
+                      className={`min-w-0 ${!issue.description ? 'cursor-pointer' : ''} ${
+                        !descExpanded && descOverflows ? 'overflow-hidden' : ''
+                      }`}
+                    >
+                      <RichTextViewer content={issue.description} emptyText={t('issue.noDesc')} />
+                    </div>
+
+                    {!descExpanded && descOverflows && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[var(--bg-surface)] via-[var(--bg-surface)]/85 to-transparent transition-opacity duration-150 group-hover:from-[var(--bg-subtle)] group-hover:via-[var(--bg-subtle)]/85"
+                      />
+                    )}
                   </div>
+
+                  {descOverflows && (
+                    <div className="mt-2.5 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={descExpanded}
+                        onClick={() => setDescExpanded((v) => !v)}
+                        className="rencana-press inline-flex items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1 text-xs font-medium text-[var(--text-body)] hover:border-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      >
+                        <ChevronDown
+                          className={`h-3.5 w-3.5 text-[var(--text-secondary)] transition-transform duration-180 ease-[var(--ease-out)] ${
+                            descExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                        <span>{descExpanded ? t('issue.showLess') : t('issue.showMore')}</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -668,11 +744,14 @@ export function IssueDetailView({
           <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">{t('issue.assignee')}</span>
             <div className="inline-flex max-w-[180px] items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] py-1 pl-1.5 pr-2.5 shadow-2xs transition-colors duration-150 focus-within:border-[var(--accent-primary)] hover:border-[var(--text-muted)]">
-              {currentAssignee && (
+              {(currentAssignee || issue.assignee_name) && (
                 <Avatar
-                  name={currentAssignee.name}
-                  isAgent={Boolean(currentAssignee.is_agent)}
-                  avatarUrl={avatarUrlFor(currentAssignee.id, currentAssignee.avatar_key)}
+                  name={currentAssignee?.name || issue.assignee_name}
+                  isAgent={Boolean(currentAssignee ? currentAssignee.is_agent : issue.assignee_is_agent)}
+                  avatarUrl={avatarUrlFor(
+                    currentAssignee?.id || issue.assignee_id,
+                    currentAssignee?.avatar_key ?? issue.assignee_avatar_key
+                  )}
                   size={20}
                 />
               )}
@@ -682,7 +761,12 @@ export function IssueDetailView({
                 onChange={(e) => patchIssue({ assigneeId: e.target.value || null })}
                 className="min-w-0 truncate bg-transparent py-0.5 text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
               >
-                <option value="">Unassigned</option>
+                <option value="">{t('common.unassigned')}</option>
+                {issue.assignee_id && !currentAssignee && (
+                  <option value={issue.assignee_id}>
+                    {issue.assignee_name || issue.assignee_id} ({t('members.former')})
+                  </option>
+                )}
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -695,14 +779,21 @@ export function IssueDetailView({
           <div className="flex items-center justify-between gap-2 text-[13px]">
             <span className="text-[var(--text-secondary)]">{t('issue.delegate')}</span>
             <div className="inline-flex max-w-[180px] items-center gap-1.5 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] py-1 pl-1.5 pr-2.5 shadow-2xs transition-colors duration-150 focus-within:border-[var(--accent-primary)] hover:border-[var(--text-muted)]">
-              {currentDelegate && <Avatar name={currentDelegate.name} isAgent size={20} />}
+              {(currentDelegate || issue.delegate_name) && (
+                <Avatar name={currentDelegate?.name || issue.delegate_name} isAgent size={20} />
+              )}
               <select
                 aria-label="Issue AI delegate"
                 value={issue.delegate_id || ''}
                 onChange={(e) => patchIssue({ delegateId: e.target.value || null })}
                 className="min-w-0 truncate bg-transparent py-0.5 text-xs font-medium text-[var(--text-primary)] outline-none cursor-pointer"
               >
-                <option value="">None</option>
+                <option value="">{t('common.none')}</option>
+                {issue.delegate_id && !currentDelegate && (
+                  <option value={issue.delegate_id}>
+                    {issue.delegate_name || issue.delegate_id} ({t('members.former')})
+                  </option>
+                )}
                 {agents.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.name}
@@ -763,6 +854,15 @@ export function IssueDetailView({
           )}
         </aside>
       </div>
+      {issue.description?.trim() && (
+        <DescriptionReaderModal
+          open={readerOpen}
+          onClose={() => setReaderOpen(false)}
+          issueKey={issue.issue_key}
+          title={issue.title}
+          description={issue.description}
+        />
+      )}
     </div>
   );
 }

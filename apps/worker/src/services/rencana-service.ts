@@ -384,11 +384,51 @@ export class RencanaService {
       .run();
   }
 
-  async removeMember(workspaceId: string, userId: string) {
+  async removeMember(workspaceId: string, userId: string, actorId?: string) {
+    const member = await this.db
+      .prepare(
+        `SELECT wm.role, u.name, u.email, u.is_agent
+         FROM workspace_members wm
+         JOIN users u ON u.id = wm.user_id
+         WHERE wm.workspace_id = ? AND wm.user_id = ?`
+      )
+      .bind(workspaceId, userId)
+      .first<{ role: string; name: string; email: string; is_agent: number }>();
+
+    if (!member) {
+      throw new Error('Member not found');
+    }
+    if (member.role === 'owner') {
+      throw new Error('Workspace owner cannot be removed');
+    }
+    if (actorId && actorId === userId) {
+      throw new Error('You cannot remove yourself from the workspace');
+    }
+
+    // Revoke workspace & project access and workspace-scoped API keys,
+    // while keeping the user row, all created/assigned work items, and comments completely intact.
+    await this.db
+      .prepare('DELETE FROM project_members WHERE workspace_id = ? AND user_id = ?')
+      .bind(workspaceId, userId)
+      .run();
+    await this.db
+      .prepare('UPDATE api_keys SET revoked_at = ? WHERE workspace_id = ? AND user_id = ? AND revoked_at IS NULL')
+      .bind(Date.now(), workspaceId, userId)
+      .run();
     await this.db
       .prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
       .bind(workspaceId, userId)
       .run();
+
+    if (actorId) {
+      await this.recordActivity({
+        workspaceId,
+        actorId,
+        action: 'member.removed',
+        payload: { userId, name: member.name, email: member.email, role: member.role },
+      });
+    }
+    return member;
   }
 
   async createInvitation(workspaceId: string, email: string, role: string, invitedBy: string, projectIds: string[] = []) {
@@ -855,7 +895,7 @@ export class RencanaService {
       .prepare(
         `SELECT i.*, p.key as project_key, p.name as project_name,
                 s.name as state_name, s.category as state_category, s.color as state_color,
-                ua.name as assignee_name, ua.is_agent as assignee_is_agent,
+                ua.name as assignee_name, ua.is_agent as assignee_is_agent, ua.avatar_key as assignee_avatar_key,
                 ud.name as delegate_name, ud.is_agent as delegate_is_agent
          FROM issues i
          JOIN projects p ON p.id = i.project_id

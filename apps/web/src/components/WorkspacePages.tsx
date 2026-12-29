@@ -181,7 +181,13 @@ export function InboxPage({
 
 // --- S13-S14 Members & Invitations ---
 
-export function MembersPage({ workspaceId }: { workspaceId: string }) {
+export function MembersPage({
+  workspaceId,
+  currentUserId,
+}: {
+  workspaceId: string;
+  currentUserId?: string;
+}) {
   const qc = useQueryClient();
   const { t } = useI18n();
   const [filter, setFilter] = useState<'all' | 'people' | 'agents'>('all');
@@ -193,6 +199,17 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [editingMember, setEditingMember] = useState<{ id: string; name: string; projectIds: string[] } | null>(null);
   const [savingAccess, setSavingAccess] = useState(false);
+  const [removingMember, setRemovingMember] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    is_agent: number;
+    avatar_key?: string | null;
+  } | null>(null);
+  const [removingBusy, setRemovingBusy] = useState(false);
+  const [removeError, setRemoveError] = useState('');
+  const [removedNotice, setRemovedNotice] = useState('');
 
   const { data } = useQuery({
     queryKey: ['members', workspaceId],
@@ -256,6 +273,28 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  async function confirmRemoveMember() {
+    if (!removingMember) return;
+    setRemovingBusy(true);
+    setRemoveError('');
+    try {
+      await api(`/api/workspaces/${workspaceId}/members/${removingMember.id}`, {
+        method: 'DELETE',
+      });
+      const removedName = removingMember.name;
+      setRemovingMember(null);
+      setRemovedNotice(`${removedName} — ${t('members.removedToast')}`);
+      setTimeout(() => setRemovedNotice(''), 4500);
+      qc.invalidateQueries({ queryKey: ['members', workspaceId] });
+      qc.invalidateQueries({ queryKey: ['project-meta'] });
+      qc.invalidateQueries({ queryKey: ['agents', workspaceId] });
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : 'Failed to remove member');
+    } finally {
+      setRemovingBusy(false);
+    }
+  }
+
   return (
     <div className="rencana-view-enter flex-1 overflow-y-auto p-4 sm:p-6">
       <div className="mx-auto max-w-[1120px]">
@@ -282,6 +321,19 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
             ))}
           </div>
         </div>
+
+        {removedNotice && (
+          <div className="rencana-view-enter rencana-callout-success mb-4 flex items-center justify-between gap-2 rounded-[14px] px-4 py-2.5 text-xs font-medium">
+            <span>{removedNotice}</span>
+            <button
+              type="button"
+              onClick={() => setRemovedNotice('')}
+              className="rencana-press shrink-0 font-semibold underline-offset-2 hover:underline cursor-pointer"
+            >
+              {t('common.close')}
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_360px]">
           <div className="rounded-[22px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-4">
@@ -343,6 +395,27 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
                         </button>
                       )}
                       <Chip className="capitalize">{m.role}</Chip>
+                      {m.role !== 'owner' && m.id !== currentUserId && (
+                        <button
+                          type="button"
+                          title={`${t('members.removeTitle')} (${m.name})`}
+                          aria-label={`${t('members.removeTitle')} ${m.name}`}
+                          onClick={() => {
+                            setRemoveError('');
+                            setRemovingMember({
+                              id: m.id,
+                              name: m.name,
+                              email: m.email,
+                              role: m.role,
+                              is_agent: m.is_agent,
+                              avatar_key: m.avatar_key,
+                            });
+                          }}
+                          className="rencana-press grid h-7 w-7 shrink-0 place-items-center rounded-full text-[var(--text-muted)] hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -522,6 +595,68 @@ export function MembersPage({ workspaceId }: { workspaceId: string }) {
             </Button>
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(removingMember)}
+        onClose={() => !removingBusy && setRemovingMember(null)}
+        title={t('members.removeTitle')}
+        widthClass="max-w-[440px]"
+      >
+        {removingMember && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-3 rounded-[16px] border border-[var(--border-subtle)] bg-[var(--bg-subtle)] p-3.5">
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar
+                  name={removingMember.name}
+                  isAgent={Boolean(removingMember.is_agent)}
+                  avatarUrl={avatarUrlFor(removingMember.id, removingMember.avatar_key)}
+                  size={36}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+                    <span className="truncate">{removingMember.name}</span>
+                    {Boolean(removingMember.is_agent) && <Chip dark>AI AGENT</Chip>}
+                  </div>
+                  <div className="truncate text-xs text-[var(--text-secondary)]">{removingMember.email}</div>
+                </div>
+              </div>
+              <Chip className="shrink-0 capitalize">{removingMember.role}</Chip>
+            </div>
+
+            <div className="rencana-callout-info flex items-start gap-2.5 rounded-[14px] px-3.5 py-3 text-xs leading-5">
+              <Shield className="mt-0.5 h-4 w-4 shrink-0 opacity-85" />
+              <span>{t('members.removePreserveNote')}</span>
+            </div>
+
+            {removeError && (
+              <div role="alert" className="rencana-callout-danger rounded-xl px-3 py-2 text-xs font-medium">
+                {removeError}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-[var(--border-subtle)] pt-3.5">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={removingBusy}
+                onClick={() => setRemovingMember(null)}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                disabled={removingBusy}
+                onClick={confirmRemoveMember}
+                className="whitespace-nowrap"
+              >
+                {removingBusy && <Loader2 className="rencana-spin-fast h-3.5 w-3.5" />}
+                {removingBusy ? t('members.removing') : t('members.removeBtn')}
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

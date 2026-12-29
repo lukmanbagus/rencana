@@ -974,7 +974,9 @@ export function App() {
             }}
           />
         )}
-        {section === 'members' && wsId && canManageWorkspace && <MembersPage workspaceId={wsId} />}
+        {section === 'members' && wsId && canManageWorkspace && (
+          <MembersPage workspaceId={wsId} currentUserId={user.id} />
+        )}
         {section === 'agents' && wsId && canManageWorkspace && <AgentsPage workspaceId={wsId} />}
         {section === 'settings' && canManageWorkspace && (
           <SettingsPage

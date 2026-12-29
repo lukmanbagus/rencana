@@ -264,8 +264,14 @@ workspaceRoutes.put('/:wsId/members/:userId/projects', requireWorkspaceRole(['ow
 
 workspaceRoutes.delete('/:wsId/members/:userId', requireWorkspaceRole(['owner', 'admin']), async (c) => {
   const svc = new RencanaService(c.env);
-  await svc.removeMember(c.req.param('wsId'), c.req.param('userId'));
-  return c.json({ ok: true });
+  try {
+    await svc.removeMember(c.req.param('wsId'), c.req.param('userId'), c.get('user')!.id);
+    return c.json({ ok: true });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to remove member';
+    const status = msg === 'Member not found' ? 404 : 400;
+    return c.json({ error: msg }, status);
+  }
 });
 
 // --- AI Agents ---
