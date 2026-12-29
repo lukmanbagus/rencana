@@ -1,25 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import { KeyRound, Mail, ShieldCheck } from 'lucide-react';
+import { Info, KeyRound, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
+import { useI18n } from '../lib/i18n';
 import { Button } from './ui';
 
 export function SetupWizard({ onComplete }: { onComplete: () => void }) {
+  const { locale } = useI18n();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [instanceName, setInstanceName] = useState('Moncer Studio');
-  const [domain, setDomain] = useState(window.location.origin);
+  const [workspaceName, setWorkspaceName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  const canSubmit = Boolean(name.trim() && email.trim() && workspaceName.trim()) && !loading;
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (!canSubmit) return;
     setError('');
     setLoading(true);
     try {
       await api('/api/setup/init', {
         method: 'POST',
-        body: JSON.stringify({ name, email, instanceName, domain, locale: 'en' }),
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          instanceName: workspaceName.trim(),
+          domain: window.location.origin,
+          locale,
+        }),
       });
       onComplete();
     } catch (err) {
@@ -30,96 +40,111 @@ export function SetupWizard({ onComplete }: { onComplete: () => void }) {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-4">
+    <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--bg-canvas)] px-4 py-8 sm:p-6">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-[620px] rounded-[28px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 shadow-xl"
+        className="rencana-modal-enter w-full max-w-[480px] rounded-[28px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-[0_12px_36px_rgba(17,24,39,0.08)] dark:shadow-[0_16px_44px_rgba(0,0,0,0.45)] sm:p-8"
       >
+        {/* Header */}
         <div className="mb-6 flex items-center gap-3.5">
-          <div className="grid h-11 w-11 place-items-center rounded-[14px] bg-[var(--accent-primary)] text-xl font-semibold text-white">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-[var(--accent-primary)] text-xl font-semibold text-white shadow-xs select-none">
             R
           </div>
-          <div>
-            <h1 className="text-xl font-semibold">Welcome to Rencana</h1>
-            <p className="text-xs text-[var(--text-secondary)]">Initial setup for Cloudflare Workers + D1 + R2</p>
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
+              Welcome to Rencana
+            </h1>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Create your admin account and first workspace
+            </p>
           </div>
         </div>
 
-        <div className="mb-6 grid grid-cols-4 gap-2">
-          {['1. Admin', '2. Instance', '3. Email', '4. Done'].map((st, idx) => (
-            <div
-              key={st}
-              className={`rounded-full py-1.5 text-center text-xs font-semibold ${
-                idx === 0
-                  ? 'bg-[var(--accent-primary)] text-white'
-                  : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-              }`}
-            >
-              {st}
-            </div>
-          ))}
-        </div>
-
-        <p className="mb-4 text-xs text-[var(--text-secondary)]">
-          This setup wizard automatically locks once the first admin account is created.
-        </p>
-
         {error && (
-          <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+          <div
+            role="alert"
+            className="rencana-view-enter rencana-callout-danger mb-5 rounded-[14px] px-3.5 py-2.5 text-xs font-medium leading-5"
+          >
             {error}
           </div>
         )}
 
         <div className="space-y-4">
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">Full name</label>
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Lukman Bagus"
-              className="w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-primary)]"
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">Admin email</label>
-            <input
-              required
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@yourdomain.com"
-              className="w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-primary)]"
-            />
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">Instance / Studio name</label>
+              <label htmlFor="setup-name" className="mb-1.5 block text-xs font-medium text-[var(--text-body)]">
+                Full name
+              </label>
               <input
+                id="setup-name"
                 required
-                value={instanceName}
-                onChange={(e) => setInstanceName(e.target.value)}
-                className="w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-sm outline-none focus:border-[var(--accent-primary)]"
+                autoFocus
+                autoComplete="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Your full name"
+                className="rencana-input h-10 w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">Domain (Passkey RP ID)</label>
+              <label htmlFor="setup-email" className="mb-1.5 block text-xs font-medium text-[var(--text-body)]">
+                Admin email
+              </label>
               <input
-                value={domain}
-                onChange={(e) => setDomain(e.target.value)}
-                className="font-mono-code w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs outline-none focus:border-[var(--accent-primary)]"
+                id="setup-email"
+                required
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@yourdomain.com"
+                className="rencana-input h-10 w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
               />
             </div>
           </div>
+
+          <div>
+            <label htmlFor="setup-workspace" className="mb-1.5 block text-xs font-medium text-[var(--text-body)]">
+              Workspace
+            </label>
+            <input
+              id="setup-workspace"
+              required
+              autoComplete="organization"
+              value={workspaceName}
+              onChange={(e) => setWorkspaceName(e.target.value)}
+              placeholder="e.g. My Workspace"
+              className="rencana-input h-10 w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]"
+            />
+          </div>
         </div>
 
-        <div className="mt-5 rounded-[14px] bg-amber-50 px-4 py-3 text-xs text-amber-900">
-          Emergency mode: If Resend/Brevo/SMTP isn&apos;t configured yet, future OTP codes will be logged to Cloudflare Worker Logs.
+        {/* Calm, structured email setup note */}
+        <div className="rencana-callout-warning mt-5 flex items-start gap-2.5 rounded-[14px] px-3.5 py-3 text-xs leading-5">
+          <Info className="mt-0.5 h-4 w-4 shrink-0 opacity-85" />
+          <div>
+            <div className="font-semibold">Email delivery is optional during setup</div>
+            <p className="mt-0.5 opacity-90">
+              Configure Resend, Brevo, or SMTP later in <span className="font-semibold">Settings → Email Delivery</span>.
+              Until then, OTP codes are logged to Cloudflare Worker Logs.
+            </p>
+          </div>
         </div>
 
-        <div className="mt-6 flex justify-end">
-          <Button type="submit" variant="primary" disabled={loading} className="px-6 py-2.5">
-            {loading ? 'Initializing...' : 'Create Admin & Launch Rencana'}
+        {/* Balanced Footer */}
+        <div className="mt-6 flex flex-col-reverse gap-3 border-t border-[var(--border-subtle)] pt-5 sm:flex-row sm:items-center sm:justify-between">
+          <span className="inline-flex min-w-0 items-center justify-center gap-1.5 text-[11px] text-[var(--text-secondary)] sm:justify-start">
+            <Lock className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <span>Setup locks once created</span>
+          </span>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!canSubmit}
+            className="w-full shrink-0 whitespace-nowrap px-5 py-2.5 sm:w-auto"
+          >
+            {loading && <Loader2 className="rencana-spin-fast h-4 w-4 shrink-0" />}
+            {loading ? 'Initializing...' : 'Create Admin & Launch'}
           </Button>
         </div>
       </form>
@@ -199,8 +224,8 @@ export function InviteAcceptScreen({
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-4">
-      <div className="w-full max-w-[440px] rounded-[28px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 shadow-xl">
-        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-[16px] bg-orange-50 text-[var(--accent-primary)]">
+      <div className="rencana-view-enter w-full max-w-[440px] rounded-[28px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 shadow-xl">
+        <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-[16px] bg-orange-50 text-[var(--accent-primary)] dark:bg-orange-950/40">
           <ShieldCheck className="h-6 w-6" />
         </div>
 
@@ -243,7 +268,7 @@ export function InviteAcceptScreen({
             </div>
 
             {error && (
-              <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div role="alert" className="rencana-callout-danger mt-4 rounded-xl px-3 py-2 text-xs font-medium">
                 {error}
               </div>
             )}
@@ -383,13 +408,13 @@ export function LoginFlow({
             </p>
 
             {hasInvite && (
-              <div className="mt-4 rounded-xl border border-orange-200 bg-orange-50 px-3.5 py-2.5 text-center text-xs font-medium text-orange-900 dark:border-orange-900/50 dark:bg-orange-950/40 dark:text-orange-200">
+              <div className="rencana-callout-info mt-4 rounded-xl px-3.5 py-2.5 text-center text-xs font-medium">
                 You&apos;ve been invited to join a workspace. Sign in with your invited email to accept.
               </div>
             )}
 
             {error && (
-              <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div role="alert" className="rencana-callout-danger mt-4 rounded-xl px-3 py-2 text-xs font-medium">
                 {error}
               </div>
             )}
@@ -435,9 +460,13 @@ export function LoginFlow({
             </div>
             <h1 className="text-center text-xl font-semibold">Enter 6-digit code</h1>
             <p className="mt-1 text-center text-xs text-[var(--text-secondary)]">We sent a code to {email}</p>
-            {note && <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{note}</div>}
+            {note && (
+              <div className="rencana-callout-warning mt-3 rounded-xl px-3.5 py-2.5 text-xs leading-5">
+                {note}
+              </div>
+            )}
             {error && (
-              <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div role="alert" className="rencana-callout-danger mt-3 rounded-xl px-3 py-2 text-xs font-medium">
                 {error}
               </div>
             )}
@@ -469,8 +498,8 @@ export function LoginFlow({
         )}
 
         {step === 'passkey' && (
-          <div className="text-center">
-            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-[18px] bg-orange-50 text-[var(--accent-primary)]">
+          <div className="rencana-view-enter text-center">
+            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-[18px] bg-orange-50 text-[var(--accent-primary)] dark:bg-orange-950/40">
               <ShieldCheck className="h-7 w-7" />
             </div>
             <h1 className="text-xl font-semibold">Sign in faster with a Passkey</h1>
@@ -478,7 +507,7 @@ export function LoginFlow({
               Use Touch ID, Face ID, or your device security key for one-click sign-in without waiting for email OTP codes.
             </p>
             {error && (
-              <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              <div role="alert" className="rencana-callout-danger mt-3 rounded-xl px-3 py-2 text-xs font-medium">
                 {error}
               </div>
             )}

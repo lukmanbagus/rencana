@@ -1,10 +1,10 @@
 {
   "name": "@rencana/worker",
-  "version": "1.0.10",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --config ../../wrangler.jsonc",
+    "dev": "node ../../scripts/migrate-local.mjs && wrangler dev --config ../../wrangler.jsonc --persist-to ../../.wrangler/state",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

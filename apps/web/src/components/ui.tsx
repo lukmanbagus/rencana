@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { initials } from '../lib/api';
 
@@ -27,7 +27,7 @@ export function Avatar({
           height: size,
           borderRadius: isAgent ? 10 : 999,
         }}
-        className="inline-block shrink-0 object-cover select-none"
+        className="inline-block shrink-0 object-cover ring-1 ring-black/6 dark:ring-white/10 select-none"
       />
     );
   }
@@ -43,7 +43,7 @@ export function Avatar({
         borderRadius: isAgent ? 10 : 999,
         fontSize: size <= 24 ? 10 : 12,
       }}
-      className="inline-grid shrink-0 place-items-center font-semibold select-none"
+      className="inline-grid shrink-0 place-items-center font-semibold ring-1 ring-black/5 dark:ring-white/10 select-none"
     >
       {initials(name)}
     </span>
@@ -113,9 +113,9 @@ export function Chip({
           ? { background: 'var(--avatar-agent-bg)', color: 'var(--avatar-agent-fg)' }
           : { background: 'var(--bg-canvas)', color: 'var(--text-body)' }
       }
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${className}`}
+      className={`tabular-nums inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium leading-5 ${className}`}
     >
-      {dotColor && <span style={{ background: dotColor }} className="h-2 w-2 rounded-full" />}
+      {dotColor && <span style={{ background: dotColor }} className="h-1.5 w-1.5 shrink-0 rounded-full" />}
       {children}
     </span>
   );
@@ -130,15 +130,15 @@ export function Button({
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
 }) {
   const base =
-    'inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
+    'rencana-press inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium cursor-pointer select-none disabled:opacity-50 disabled:cursor-not-allowed';
   const styles =
     variant === 'primary'
-      ? 'bg-[var(--accent-primary)] text-white font-semibold hover:opacity-95'
+      ? 'bg-[var(--accent-primary)] text-white font-semibold shadow-xs hover:brightness-[1.06]'
       : variant === 'danger'
-        ? 'bg-red-600 text-white font-semibold hover:bg-red-700'
+        ? 'bg-red-600 text-white font-semibold shadow-xs hover:bg-red-700'
         : variant === 'ghost'
-          ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]'
-          : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)]';
+          ? 'text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)]'
+          : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-default)] hover:bg-[var(--bg-subtle)] hover:border-[var(--text-muted)]/60';
   return (
     <button className={`${base} ${styles} ${className}`} {...props}>
       {children}
@@ -161,26 +161,43 @@ export function Modal({
   children: React.ReactNode;
   widthClass?: string;
 }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-2 backdrop-blur-[1px] sm:items-center sm:p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="rencana-backdrop-enter fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-2 backdrop-blur-[2px] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className={`rencana-modal-enter max-h-[90dvh] w-full ${widthClass} overflow-y-auto rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 shadow-2xl sm:rounded-[24px] sm:p-6`}
+        className={`rencana-modal-enter max-h-[90dvh] w-full ${widthClass} overflow-y-auto rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 shadow-2xl sm:rounded-[24px] sm:p-6`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="min-w-0">
-            {subtitle && <div className="truncate text-xs font-semibold text-[var(--text-secondary)]">{subtitle}</div>}
-            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
+            {subtitle && (
+              <div className="mb-0.5 truncate text-xs font-medium text-[var(--text-secondary)]">{subtitle}</div>
+            )}
+            <h2 className="text-lg font-semibold tracking-[-0.01em] text-[var(--text-primary)]">{title}</h2>
           </div>
           <button
             type="button"
             aria-label="Close modal"
             onClick={onClose}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer sm:h-8 sm:w-8"
+            className="rencana-press grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer sm:h-8 sm:w-8"
           >
             <X className="h-4 w-4" />
           </button>

@@ -62,7 +62,7 @@ setupRoutes.post('/init', async (c) => {
   const svc = new RencanaService(c.env);
   const slugBase = instanceName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'workspace';
   const workspace = await svc.createWorkspace({
-    name: `${instanceName} Workspace`,
+    name: instanceName,
     slug: slugBase,
     ownerId: userId,
     seedGettingStarted: true,

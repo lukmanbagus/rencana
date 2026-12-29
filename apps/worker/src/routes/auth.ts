@@ -58,12 +58,36 @@ authRoutes.get('/me', async (c) => {
 authRoutes.patch('/me', requireAuth, async (c) => {
   const user = c.get('user')!;
   const body = await c.req.json().catch(() => ({}));
-  const name = typeof body.name === 'string' ? body.name.trim() : '';
-  if (!name || name.length > 100) {
-    return c.json({ error: 'Name must be between 1 and 100 characters' }, 400);
+  const sets: string[] = [];
+  const args: unknown[] = [];
+  let nextName = user.name;
+  let nextLocale = user.locale;
+
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 100) {
+      return c.json({ error: 'Name must be between 1 and 100 characters' }, 400);
+    }
+    sets.push('name = ?');
+    args.push(name);
+    nextName = name;
   }
-  await c.env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(name, user.id).run();
-  return c.json({ user: { ...user, name } });
+
+  if (body.locale !== undefined) {
+    if (body.locale !== 'en' && body.locale !== 'id') {
+      return c.json({ error: 'Locale must be "en" or "id"' }, 400);
+    }
+    sets.push('locale = ?');
+    args.push(body.locale);
+    nextLocale = body.locale;
+  }
+
+  if (!sets.length) {
+    return c.json({ error: 'Nothing to update' }, 400);
+  }
+
+  await c.env.DB.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).bind(...args, user.id).run();
+  return c.json({ user: { ...user, name: nextName, locale: nextLocale } });
 });
 
 authRoutes.post('/me/avatar', requireAuth, async (c) => {

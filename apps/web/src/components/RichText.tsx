@@ -232,12 +232,12 @@ export function RichTextEditor({
   }
 
   const toolBtn =
-    'grid h-8 w-8 sm:h-7 sm:w-7 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition cursor-pointer';
+    'rencana-press grid h-8 w-8 sm:h-7 sm:w-7 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] cursor-pointer';
 
   return (
     <div className="relative">
       {mentionState && filteredMentions.length > 0 && (
-        <div className="absolute bottom-full left-0 z-40 mb-1.5 max-h-52 w-64 overflow-y-auto rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl">
+        <div className="rencana-popover-up-left absolute bottom-full left-0 z-40 mb-1.5 max-h-52 w-64 overflow-y-auto rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl">
           <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             Mention member
           </div>
@@ -249,7 +249,7 @@ export function RichTextEditor({
                 e.preventDefault();
                 insertMention(m);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-left text-xs transition cursor-pointer ${
+              className={`rencana-press flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-left text-xs cursor-pointer ${
                 idx === mentionIdx ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]' : 'text-[var(--text-body)] hover:bg-[var(--bg-subtle)]'
               }`}
             >
@@ -270,7 +270,7 @@ export function RichTextEditor({
         </div>
       )}
 
-      <div className="overflow-hidden rounded-[18px] border border-[var(--border-default)] bg-[var(--bg-surface)] focus-within:border-[var(--accent-primary)] transition">
+      <div className="overflow-hidden rounded-[18px] border border-[var(--border-default)] bg-[var(--bg-surface)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--accent-primary)] focus-within:ring-2 focus-within:ring-[var(--accent-primary)]/12">
         <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-subtle)]/60 px-2.5 py-1.5">
           <button type="button" title="Bold" onClick={() => wrap('**', '**')} className={toolBtn}>
             <Bold className="h-3.5 w-3.5" />

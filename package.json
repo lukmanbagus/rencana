@@ -1,6 +1,6 @@
 {
   "name": "rencana",
-  "version": "1.0.10",
+  "version": "1.1.0",
   "private": true,
   "description": "Lightweight self-hosted project management on Cloudflare (Workers + D1 + R2) with built-in AI Agent & MCP Server.",
   "license": "MIT",
@@ -10,12 +10,13 @@
   ],
   "scripts": {
     "dev": "pnpm --parallel --filter @rencana/web --filter @rencana/worker dev",
-    "dev:worker": "wrangler dev",
+    "dev:worker": "node scripts/migrate-local.mjs && wrangler dev --persist-to .wrangler/state",
     "dev:web": "pnpm --filter @rencana/web dev",
+    "agent:bridge": "node scripts/local-agent-bridge.mjs",
     "build": "pnpm --filter @rencana/shared build && pnpm --filter @rencana/web build",
     "typecheck": "pnpm --filter @rencana/shared typecheck && pnpm --filter @rencana/worker typecheck && pnpm --filter @rencana/web typecheck",
     "test": "pnpm --filter @rencana/worker test",
-    "db:migrate:local": "wrangler d1 migrations apply rencana-db --local",
+    "db:migrate:local": "node scripts/migrate-local.mjs",
     "db:migrate:remote": "wrangler d1 migrations apply rencana-db --remote",
     "deploy:init": "node scripts/deploy-init.mjs",
     "deploy": "node scripts/deploy.mjs",

@@ -5,24 +5,30 @@ import {
   Bot,
   Calendar,
   Camera,
+  ChevronDown,
   Filter,
   GanttChart,
   Inbox,
   Kanban,
   LogOut,
   Menu,
+  Moon,
   MoreHorizontal,
   Pencil,
   Plus,
   Search,
   Settings,
+  Sun,
   Table2,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
 import { api, avatarUrlFor } from './lib/api';
+import { useI18n, type Locale } from './lib/i18n';
+import { detectLocalTimezone } from './lib/timezones';
 import { Avatar, Button, Modal } from './components/ui';
+import { TimezoneSelect } from './components/TimezoneSelect';
 import { InviteAcceptScreen, LoginFlow, SetupWizard } from './components/AuthScreens';
 import {
   CalendarView,
@@ -68,6 +74,7 @@ type NavSection = 'inbox' | 'project' | 'members' | 'agents' | 'settings';
 
 export function App() {
   const qc = useQueryClient();
+  const { t } = useI18n();
   const [isDark, setIsDark] = useState(() => localStorage.getItem('rencana_theme') === 'dark');
   const [section, setSection] = useState<NavSection>('project');
   const [activeView, setActiveView] = useState<ViewType>('kanban');
@@ -81,9 +88,21 @@ export function App() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [priorityFilter, setPriorityFilter] = useState('');
 
-  // New Workspace / Project form state
+  // New / Edit / Delete Workspace & Project form state
   const [wsName, setWsName] = useState('');
   const [wsSlug, setWsSlug] = useState('');
+  const [wsTimezone, setWsTimezone] = useState(() => detectLocalTimezone());
+  const [wsMenu, setWsMenu] = useState<{ top: number; left: number } | null>(null);
+  const [editWsOpen, setEditWsOpen] = useState(false);
+  const [editWsName, setEditWsName] = useState('');
+  const [editWsSlug, setEditWsSlug] = useState('');
+  const [editWsTimezone, setEditWsTimezone] = useState('UTC');
+  const [editWsError, setEditWsError] = useState('');
+  const [editWsSaving, setEditWsSaving] = useState(false);
+  const [deleteWsOpen, setDeleteWsOpen] = useState(false);
+  const [deleteWsConfirm, setDeleteWsConfirm] = useState('');
+  const [deleteWsError, setDeleteWsError] = useState('');
+  const [deleteWsBusy, setDeleteWsBusy] = useState(false);
   const [projName, setProjName] = useState('');
   const [projKey, setProjKey] = useState('');
   const [renamingProj, setRenamingProj] = useState<{ id: string; where: 'sidebar' | 'header' } | null>(null);
@@ -116,6 +135,7 @@ export function App() {
         setCmdOpen((v) => !v);
       } else if (e.key === 'Escape') {
         setCmdOpen(false);
+        setWsMenu(null);
         setProjMenu(null);
         setColorPicker(null);
         setUserMenu(null);
@@ -187,15 +207,16 @@ export function App() {
 
   // Close sidebar popovers on outside click
   useEffect(() => {
-    if (!projMenu && !colorPicker && !userMenu) return;
+    if (!wsMenu && !projMenu && !colorPicker && !userMenu) return;
     const onClick = () => {
+      setWsMenu(null);
       setProjMenu(null);
       setColorPicker(null);
       setUserMenu(null);
     };
     window.addEventListener('click', onClick);
     return () => window.removeEventListener('click', onClick);
-  }, [projMenu, colorPicker, userMenu]);
+  }, [wsMenu, projMenu, colorPicker, userMenu]);
 
   const wsQuery = useQuery({
     queryKey: ['workspaces'],
@@ -229,6 +250,14 @@ export function App() {
   const projects = projQuery.data?.projects || [];
   const currentProj = projects.find((p) => p.id === activeProjectId) || projects[0];
   const projId = currentProj?.id || '';
+
+  const notifQuery = useQuery({
+    queryKey: ['notifications', wsId],
+    queryFn: () => api<{ notifications: any[] }>(`/api/workspaces/${wsId}/notifications`),
+    enabled: Boolean(wsId),
+    staleTime: 30_000,
+  });
+  const unreadCount = (notifQuery.data?.notifications || []).filter((n: any) => !n.read_at).length;
 
   const metaQuery = useQuery({
     queryKey: ['project-meta', wsId, projId],
@@ -379,14 +408,79 @@ export function App() {
     e.preventDefault();
     const res = await api<{ workspace: any }>('/api/workspaces', {
       method: 'POST',
-      body: JSON.stringify({ name: wsName, slug: wsSlug }),
+      body: JSON.stringify({ name: wsName, slug: wsSlug, timezone: wsTimezone || 'UTC' }),
     });
     setActiveWorkspaceId(res.workspace.id);
     setActiveProjectId('');
     setWsName('');
     setWsSlug('');
+    setWsTimezone(detectLocalTimezone());
     setNewWsOpen(false);
     qc.invalidateQueries({ queryKey: ['workspaces'] });
+  }
+
+  function handleLocaleChange(next: Locale) {
+    if (!user) return;
+    api('/api/auth/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ locale: next }),
+    })
+      .then(() => qc.invalidateQueries({ queryKey: ['me'] }))
+      .catch(() => {});
+  }
+
+  async function saveWorkspaceEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wsId || !editWsName.trim() || !editWsSlug.trim()) return;
+    setEditWsError('');
+    setEditWsSaving(true);
+    try {
+      await api(`/api/workspaces/${wsId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          name: editWsName.trim(),
+          slug: editWsSlug.trim().toLowerCase(),
+          timezone: editWsTimezone.trim() || 'UTC',
+        }),
+      });
+      setEditWsOpen(false);
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    } catch (err) {
+      setEditWsError(err instanceof Error ? err.message : 'Failed to update workspace');
+    } finally {
+      setEditWsSaving(false);
+    }
+  }
+
+  async function confirmDeleteWorkspace(e: React.FormEvent) {
+    e.preventDefault();
+    if (!wsId || !currentWs) return;
+    if (deleteWsConfirm.trim() !== currentWs.name) {
+      setDeleteWsError(`Type "${currentWs.name}" to confirm deletion.`);
+      return;
+    }
+    setDeleteWsError('');
+    setDeleteWsBusy(true);
+    try {
+      await api(`/api/workspaces/${wsId}`, { method: 'DELETE' });
+      const remaining = workspaces.filter((w) => w.id !== wsId);
+      const nextWsId = remaining[0]?.id || '';
+      setActiveWorkspaceId(nextWsId);
+      if (nextWsId) {
+        localStorage.setItem('rencana_ws', nextWsId);
+      } else {
+        localStorage.removeItem('rencana_ws');
+      }
+      setActiveProjectId('');
+      setSelectedIssueId(null);
+      setDeleteWsOpen(false);
+      setDeleteWsConfirm('');
+      qc.invalidateQueries({ queryKey: ['workspaces'] });
+    } catch (err) {
+      setDeleteWsError(err instanceof Error ? err.message : 'Failed to delete workspace');
+    } finally {
+      setDeleteWsBusy(false);
+    }
   }
 
   async function createProject(e: React.FormEvent) {
@@ -489,32 +583,65 @@ export function App() {
   const renderSidebarContent = () => (
     <>
       {/* Workspace Switcher */}
-      <div className="mb-3 flex items-center gap-2 px-2">
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[12px] bg-[var(--accent-primary)] font-semibold text-white">
-          R
-        </span>
-        <select
-          aria-label="Switch workspace"
-          value={wsId}
-          onChange={(e) => {
-            if (e.target.value === '__new__') {
-              setNewWsOpen(true);
-            } else {
-              setActiveWorkspaceId(e.target.value);
-              setActiveProjectId('');
-              setSelectedIssueId(null);
-            }
-            setMobileMenuOpen(false);
-          }}
-          className="min-w-0 flex-1 truncate bg-transparent text-sm font-semibold text-[var(--text-primary)] outline-none cursor-pointer"
-        >
-          {workspaces.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name}
-            </option>
-          ))}
-          {canCreateWorkspace && <option value="__new__">+ New Workspace...</option>}
-        </select>
+      <div className="mb-2.5 flex items-center gap-1">
+        <div className="flex min-w-0 flex-1 items-center gap-2 rounded-[14px] px-1.5 py-1 transition-colors duration-150 hover:bg-[var(--bg-muted)]/60">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[11px] bg-[var(--accent-primary)] text-sm font-semibold text-white shadow-2xs">
+            R
+          </span>
+          <div className="relative flex min-w-0 flex-1 items-center">
+            <select
+              aria-label="Switch workspace"
+              value={wsId}
+              onChange={(e) => {
+                if (e.target.value === '__new__') {
+                  setNewWsOpen(true);
+                } else {
+                  setActiveWorkspaceId(e.target.value);
+                  setActiveProjectId('');
+                  setSelectedIssueId(null);
+                }
+                setMobileMenuOpen(false);
+              }}
+              className="w-full appearance-none truncate bg-transparent pr-5 text-sm font-semibold tracking-[-0.01em] text-[var(--text-primary)] outline-none cursor-pointer"
+            >
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+              {canCreateWorkspace && <option value="__new__">{t('nav.newWorkspaceOption')}</option>}
+            </select>
+            <ChevronDown className="pointer-events-none absolute right-0.5 h-3.5 w-3.5 text-[var(--text-secondary)]" />
+          </div>
+        </div>
+        {canManageWorkspace && currentWs && (
+          <button
+            type="button"
+            title="Workspace options"
+            aria-label="Workspace options"
+            aria-expanded={Boolean(wsMenu)}
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              setProjMenu(null);
+              setColorPicker(null);
+              setUserMenu(null);
+              setWsMenu((cur) =>
+                cur
+                  ? null
+                  : {
+                      top: Math.min(rect.bottom + 6, window.innerHeight - 150),
+                      left: Math.max(12, Math.min(rect.right - 168, window.innerWidth - 180)),
+                    }
+              );
+            }}
+            className={`rencana-press grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-muted)]/75 hover:text-[var(--text-primary)] cursor-pointer ${
+              wsMenu ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xs ring-1 ring-[var(--border-default)]' : ''
+            }`}
+          >
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
+        )}
       </div>
 
       {/* Search trigger */}
@@ -524,23 +651,25 @@ export function App() {
           setCmdOpen(true);
           setMobileMenuOpen(false);
         }}
-        className="mb-2 flex items-center justify-between rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)]/70 px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] cursor-pointer"
+        className="rencana-press mb-2.5 flex items-center justify-between rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)]/80 px-3 py-2 text-xs text-[var(--text-secondary)] hover:border-[var(--text-muted)]/60 hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
       >
         <span className="inline-flex items-center gap-2">
-          <Search className="h-3.5 w-3.5" /> Search...
+          <Search className="h-3.5 w-3.5" /> {t('nav.searchPlaceholder')}
         </span>
-        <kbd className="font-mono-code text-[10px]">⌘K</kbd>
+        <kbd className="font-mono-code rounded-[6px] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-1.5 py-0.5 text-[10px] leading-none text-[var(--text-secondary)]">
+          ⌘K
+        </kbd>
       </button>
 
       <nav className="space-y-0.5">
         {[
-          ['inbox', 'Inbox', Inbox],
-          ['project', 'Work items', Kanban],
+          ['inbox', t('nav.inbox'), Inbox],
+          ['project', t('nav.workItems'), Kanban],
           ...(canManageWorkspace
             ? [
-                ['members', 'Members', Users],
-                ['agents', 'Agents', Bot],
-                ['settings', 'Settings', Settings],
+                ['members', t('nav.members'), Users],
+                ['agents', t('nav.agents'), Bot],
+                ['settings', t('nav.settings'), Settings],
               ]
             : []),
         ].map(([key, label, Icon]: any) => {
@@ -554,48 +683,56 @@ export function App() {
                 setSelectedIssueId(null);
                 setMobileMenuOpen(false);
               }}
-              className={`flex w-full items-center gap-2.5 rounded-[14px] px-3 py-2 text-sm transition cursor-pointer ${
+              className={`rencana-press flex w-full items-center gap-2.5 rounded-[13px] px-3 py-2 text-[13.5px] cursor-pointer ${
                 on
-                  ? 'bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-xs dark:border dark:border-[var(--border-default)]'
-                  : 'text-[var(--text-body)] hover:bg-[var(--bg-muted)]/60'
+                  ? 'bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-2xs ring-1 ring-[var(--border-default)]/80'
+                  : 'text-[var(--text-body)] hover:bg-[var(--bg-muted)]/65 hover:text-[var(--text-primary)]'
               }`}
             >
               <Icon
-                className="h-[18px] w-[18px]"
+                className="h-[17px] w-[17px] shrink-0"
                 style={{ color: on ? 'var(--accent-vibrant)' : 'var(--text-secondary)' }}
               />
-              {label}
+              <span className="truncate">{label}</span>
+              {key === 'inbox' && unreadCount > 0 && (
+                <span className="tabular-nums ml-auto inline-flex min-w-[20px] items-center justify-center rounded-full bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </button>
           );
         })}
       </nav>
 
-      <div className="mt-5 flex items-center justify-between px-3 text-xs font-semibold text-[var(--text-secondary)]">
-        <span>Projects</span>
+      <div className="mt-5 flex items-center justify-between px-3 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+        <span>{t('nav.projects')}</span>
         {canManageWorkspace && (
           <button
             type="button"
+            title="New project"
             aria-label="New project"
             onClick={() => {
               setNewProjOpen(true);
               setMobileMenuOpen(false);
             }}
-            className="rounded-md p-0.5 hover:bg-[var(--bg-muted)] cursor-pointer"
+            className="rencana-press grid h-6 w-6 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
 
-      <div className="mt-1 space-y-0.5 overflow-y-auto">
+      <div className="mt-1 space-y-0.5 overflow-y-auto pr-0.5">
         {projects.map((p) => {
           const on = section === 'project' && projId === p.id;
           const isEditing = renamingProj?.id === p.id && renamingProj?.where === 'sidebar';
           return (
             <div
               key={p.id}
-              className={`group flex w-full items-center gap-1.5 rounded-[14px] px-3 py-2 text-sm transition ${
-                on ? 'bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-xs' : 'text-[var(--text-body)] hover:bg-[var(--bg-muted)]/60'
+              className={`group flex min-h-[36px] w-full items-center gap-2 rounded-[13px] px-3 py-1.5 text-[13.5px] transition-colors duration-150 ${
+                on
+                  ? 'bg-[var(--bg-surface)] font-semibold text-[var(--text-primary)] shadow-2xs ring-1 ring-[var(--border-default)]/80'
+                  : 'text-[var(--text-body)] hover:bg-[var(--bg-muted)]/65 hover:text-[var(--text-primary)]'
               }`}
             >
               {canManageWorkspace ? (
@@ -619,10 +756,10 @@ export function App() {
                     );
                   }}
                   style={{ background: p.color || '#FF6B1A' }}
-                  className="h-4 w-4 shrink-0 rounded-[6px] ring-offset-1 hover:ring-2 hover:ring-[var(--text-muted)] transition cursor-pointer"
+                  className="rencana-press h-3.5 w-3.5 shrink-0 rounded-[5px] ring-offset-1 hover:ring-2 hover:ring-[var(--text-muted)] cursor-pointer"
                 />
               ) : (
-                <span style={{ background: p.color || '#FF6B1A' }} className="h-4 w-4 shrink-0 rounded-[6px]" />
+                <span style={{ background: p.color || '#FF6B1A' }} className="h-3.5 w-3.5 shrink-0 rounded-[5px]" />
               )}
               {isEditing ? (
                 <form onSubmit={(e) => submitProjectRename(e, p.id)} className="min-w-0 flex-1">
@@ -670,7 +807,7 @@ export function App() {
                               }
                         );
                       }}
-                      className={`shrink-0 rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition cursor-pointer ${
+                      className={`rencana-press shrink-0 rounded-md p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] cursor-pointer ${
                         projMenu?.id === p.id ? 'opacity-100 bg-[var(--bg-canvas)]' : 'opacity-0 group-hover:opacity-100 md:opacity-0 max-md:opacity-100'
                       }`}
                     >
@@ -684,18 +821,27 @@ export function App() {
         })}
       </div>
 
-      {/* Bottom Version & User Pill */}
-      <div className="mt-auto space-y-1.5 pt-2">
-        <div className="flex items-center justify-between px-3 text-[11px] text-[var(--text-muted)]">
-          <span>Rencana</span>
+      {/* Bottom Version, Theme & User Pill */}
+      <div className="mt-auto space-y-2 pt-3">
+        <div className="flex items-center justify-between gap-1 px-2 text-[11px] text-[var(--text-muted)]">
           <span className="font-mono-code">v{__APP_VERSION__}</span>
+          <button
+            type="button"
+            title={isDark ? t('settings.themeLight') : t('settings.themeDark')}
+            aria-label={isDark ? t('settings.themeLight') : t('settings.themeDark')}
+            onClick={() => setIsDark((d) => !d)}
+            className="rencana-press inline-flex h-6 items-center gap-1 rounded-full bg-[var(--bg-canvas)] px-2.5 text-[11px] font-medium text-[var(--text-secondary)] ring-1 ring-[var(--border-default)]/70 hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            {isDark ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
+            <span>{isDark ? t('nav.light') : t('nav.dark')}</span>
+          </button>
         </div>
-        <div className="flex items-center justify-between rounded-[14px] bg-[var(--bg-muted)]/70 px-2.5 py-2">
-          <div className="flex min-w-0 items-center gap-2">
+        <div className="flex items-center justify-between rounded-[14px] bg-[var(--bg-muted)]/75 px-2.5 py-2 ring-1 ring-[var(--border-default)]/60">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Avatar name={user.name} avatarUrl={avatarUrlFor(user.id, user.avatarKey)} size={28} />
             <div className="min-w-0">
-              <div className="truncate text-xs font-semibold">{user.name}</div>
-              <div className="truncate text-[10px] text-[var(--text-secondary)]">
+              <div className="truncate text-xs font-semibold text-[var(--text-primary)]">{user.name}</div>
+              <div className="truncate text-[10px] capitalize text-[var(--text-secondary)]">
                 {user.isInstanceAdmin ? 'Admin' : currentWs?.role || 'Member'}
               </div>
             </div>
@@ -718,7 +864,7 @@ export function App() {
                     }
               );
             }}
-            className={`rounded-md p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] transition cursor-pointer ${
+            className={`rencana-press rounded-lg p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-canvas)] hover:text-[var(--text-primary)] cursor-pointer ${
               userMenu ? 'bg-[var(--bg-canvas)] text-[var(--text-primary)]' : ''
             }`}
           >
@@ -732,26 +878,27 @@ export function App() {
   return (
     <div className="flex h-[100dvh] w-full gap-3 overflow-hidden bg-[var(--bg-canvas)] p-1.5 sm:p-2 md:p-3">
       {/* Left Sidebar (Desktop) */}
-      <aside className="hidden w-[228px] shrink-0 flex-col gap-1 py-1 md:flex">
+      <aside className="hidden w-[232px] shrink-0 flex-col gap-1 py-0.5 md:flex">
         {renderSidebarContent()}
       </aside>
 
       {/* Mobile Slide-Over Sidebar */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/45 md:hidden"
+          className="rencana-backdrop-enter fixed inset-0 z-50 flex bg-black/45 backdrop-blur-[1px] md:hidden"
           onClick={() => setMobileMenuOpen(false)}
         >
           <aside
-            className="flex h-full w-[264px] flex-col gap-1 bg-[var(--bg-canvas)] p-3 shadow-2xl"
+            className="rencana-drawer-left flex h-full w-[272px] max-w-[85vw] flex-col gap-1 bg-[var(--bg-canvas)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-1 flex justify-end">
+            <div className="mb-1 flex items-center justify-between px-1">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">Navigation</span>
               <button
                 type="button"
                 aria-label="Close menu"
                 onClick={() => setMobileMenuOpen(false)}
-                className="rounded-full p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] cursor-pointer"
+                className="rencana-press grid h-8 w-8 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -762,14 +909,14 @@ export function App() {
       )}
 
       {/* Main Rounded Surface (28px radius matching rencana.figcraft) */}
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[22px] bg-[var(--bg-surface)] md:rounded-[28px]">
+      <main className="rencana-shell-frame flex min-w-0 flex-1 flex-col overflow-hidden rounded-[22px] bg-[var(--bg-surface)] md:rounded-[28px]">
         {/* Mobile Top Bar */}
         <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-1.5 md:hidden">
           <button
             type="button"
             aria-label="Open menu"
             onClick={() => setMobileMenuOpen(true)}
-            className="inline-flex min-h-[40px] min-w-0 items-center gap-2 rounded-xl px-1.5 text-sm font-semibold text-[var(--text-primary)] active:bg-[var(--bg-subtle)] cursor-pointer"
+            className="rencana-press inline-flex min-h-[40px] min-w-0 items-center gap-2 rounded-xl px-2 text-sm font-semibold text-[var(--text-primary)] active:bg-[var(--bg-subtle)] cursor-pointer"
           >
             <Menu className="h-5 w-5 shrink-0" />
             <span className="truncate">{currentWs?.name || 'Rencana'}</span>
@@ -778,16 +925,16 @@ export function App() {
             type="button"
             aria-label="Search"
             onClick={() => setCmdOpen(true)}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] active:scale-95 transition cursor-pointer"
+            className="rencana-press grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--bg-canvas)] text-[var(--text-secondary)] cursor-pointer"
           >
             <Search className="h-4 w-4" />
           </button>
         </div>
 
         {inviteBanner && (
-          <div className="mx-4 mt-3 flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-900">
+          <div className="rencana-callout-warning mx-4 mt-3 flex items-center justify-between rounded-xl px-3.5 py-2 text-xs font-medium">
             <span>{inviteBanner}</span>
-            <button type="button" onClick={() => setInviteBanner(null)} className="ml-2 font-semibold cursor-pointer">
+            <button type="button" onClick={() => setInviteBanner(null)} className="ml-2 font-semibold underline-offset-2 hover:underline cursor-pointer">
               Dismiss
             </button>
           </div>
@@ -830,7 +977,12 @@ export function App() {
         {section === 'members' && wsId && canManageWorkspace && <MembersPage workspaceId={wsId} />}
         {section === 'agents' && wsId && canManageWorkspace && <AgentsPage workspaceId={wsId} />}
         {section === 'settings' && canManageWorkspace && (
-          <SettingsPage user={user} isDark={isDark} onToggleTheme={() => setIsDark((d) => !d)} />
+          <SettingsPage
+            user={user}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((d) => !d)}
+            onChangeLocale={handleLocaleChange}
+          />
         )}
 
         {section === 'project' && wsId && !projQuery.isLoading && !projId && (
@@ -860,14 +1012,26 @@ export function App() {
             members={members}
             onBack={() => setSelectedIssueId(null)}
             onDeleted={() => setSelectedIssueId(null)}
+            onOpenAgents={
+              canManageWorkspace
+                ? () => {
+                    setSelectedIssueId(null);
+                    setSection('agents');
+                  }
+                : undefined
+            }
           />
         )}
 
         {section === 'project' && wsId && projId && !selectedIssueId && (
           <>
             {/* Project Header */}
-            <header className="flex flex-wrap items-center gap-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
-              <div className="flex min-w-0 items-center gap-1.5 text-sm">
+            <header className="flex flex-wrap items-center gap-2.5 border-b border-[var(--border-subtle)] px-4 py-2.5 sm:min-h-[60px] sm:gap-3 sm:px-6 sm:py-3">
+              <div className="flex min-w-0 items-center gap-2 text-sm">
+                <span
+                  style={{ background: currentProj?.color || '#FF6B1A' }}
+                  className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+                />
                 {renamingProj?.id === projId && renamingProj?.where === 'header' ? (
                   <form onSubmit={(e) => submitProjectRename(e, projId)} className="flex items-center gap-1.5">
                     <input
@@ -887,36 +1051,47 @@ export function App() {
                       setRenameDraft(currentProj?.name || '');
                       setRenamingProj({ id: projId, where: 'header' });
                     }}
-                    className="group inline-flex max-w-[200px] items-center gap-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition cursor-pointer"
+                    className="group inline-flex max-w-[180px] items-center gap-1 text-[var(--text-secondary)] transition-colors duration-150 hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     <span className="truncate">{currentProj?.name}</span>
-                    <Pencil className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-100 transition" />
+                    <Pencil className="h-3 w-3 shrink-0 opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
                   </button>
                 ) : (
-                  <span className="max-w-[200px] truncate text-[var(--text-secondary)]">{currentProj?.name}</span>
+                  <span className="max-w-[180px] truncate text-[var(--text-secondary)]">{currentProj?.name}</span>
                 )}
-                <span className="text-[var(--text-secondary)]">/</span>
-                <span className="shrink-0 font-semibold">Work items</span>
+                <span className="text-[var(--text-muted)]">/</span>
+                <span className="shrink-0 font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                  {t('nav.workItems')}
+                </span>
+                <span className="tabular-nums hidden rounded-full bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] lg:inline-flex">
+                  {issues.length}
+                </span>
               </div>
 
-              <div className="flex items-center gap-1 rounded-full bg-[var(--bg-canvas)] p-1">
+              <div
+                role="tablist"
+                aria-label="Project view"
+                className="flex items-center gap-0.5 rounded-full bg-[var(--bg-canvas)] p-1 ring-1 ring-[var(--border-default)]/50"
+              >
                 {([
-                  ['kanban', 'Kanban', Kanban],
-                  ['table', 'Table', Table2],
-                  ['timeline', 'Timeline', GanttChart],
-                  ['calendar', 'Calendar', Calendar],
+                  ['kanban', t('view.kanban'), Kanban],
+                  ['table', t('view.table'), Table2],
+                  ['timeline', t('view.timeline'), GanttChart],
+                  ['calendar', t('view.calendar'), Calendar],
                 ] as const).map(([v, lbl, Icon]) => {
                   const on = activeView === v;
                   return (
                     <button
                       key={v}
+                      role="tab"
+                      aria-selected={on}
                       type="button"
                       title={lbl}
                       aria-label={lbl}
                       onClick={() => setActiveView(v)}
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs transition cursor-pointer sm:px-3.5 ${
+                      className={`rencana-press inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs cursor-pointer sm:px-3.5 ${
                         on
-                          ? 'bg-[var(--bg-surface)] font-semibold text-[var(--accent-primary-dark)] shadow-xs'
+                          ? 'bg-[var(--bg-surface)] font-semibold text-[var(--accent-primary-dark)] shadow-2xs ring-1 ring-[var(--border-default)]/70'
                           : 'text-[var(--text-body)] hover:text-[var(--text-primary)]'
                       }`}
                     >
@@ -932,10 +1107,10 @@ export function App() {
 
               <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
                 <div
-                  className={`relative inline-flex h-8 w-8 items-center justify-center rounded-full border bg-[var(--bg-surface)] text-xs transition sm:h-auto sm:w-auto sm:gap-1.5 sm:px-3 sm:py-1.5 ${
+                  className={`relative inline-flex h-8 w-8 items-center justify-center rounded-full border bg-[var(--bg-surface)] text-xs transition-colors duration-150 sm:h-auto sm:w-auto sm:gap-1.5 sm:px-3 sm:py-1.5 ${
                     priorityFilter
-                      ? 'border-[var(--accent-primary)] text-[var(--accent-primary)]'
-                      : 'border-[var(--border-default)] text-[var(--text-secondary)]'
+                      ? 'border-[var(--accent-primary)]/70 bg-[var(--accent-primary)]/5 text-[var(--accent-primary-dark)]'
+                      : 'border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--text-muted)]/70'
                   }`}
                 >
                   <Filter className="h-3.5 w-3.5 shrink-0" />
@@ -948,12 +1123,26 @@ export function App() {
                     onChange={(e) => setPriorityFilter(e.target.value)}
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0 outline-none sm:static sm:h-auto sm:w-auto sm:bg-transparent sm:text-[var(--text-primary)] sm:opacity-100"
                   >
-                    <option value="">All priorities</option>
+                    <option value="">{t('header.allPriorities')}</option>
                     <option value="urgent">Urgent</option>
                     <option value="high">High</option>
                     <option value="medium">Medium</option>
                     <option value="low">Low</option>
                   </select>
+                  {priorityFilter && (
+                    <button
+                      type="button"
+                      aria-label={t('header.clearFilter')}
+                      title={t('header.clearFilter')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPriorityFilter('');
+                      }}
+                      className="rencana-press hidden h-4 w-4 place-items-center rounded-full hover:bg-[var(--accent-primary)]/15 sm:grid cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
                 </div>
 
                 <Button
@@ -965,8 +1154,8 @@ export function App() {
                   }}
                 >
                   <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  <span className="hidden sm:inline">Work item</span>
-                  <span className="sm:hidden">New</span>
+                  <span className="hidden sm:inline">{t('header.newWorkItem')}</span>
+                  <span className="sm:hidden">{t('header.newShort')}</span>
                 </Button>
               </div>
             </header>
@@ -1006,10 +1195,19 @@ export function App() {
         <CreateIssueModal
           open={createIssueOpen}
           onClose={() => setCreateIssueOpen(false)}
+          workspaceId={wsId}
           projectName={currentProj?.name || ''}
           states={states}
           members={members}
           defaultStateId={createDefaultState}
+          onOpenAgents={
+            canManageWorkspace
+              ? () => {
+                  setCreateIssueOpen(false);
+                  setSection('agents');
+                }
+              : undefined
+          }
           onCreate={async (payload) => {
             await api(`/api/workspaces/${wsId}/projects/${projId}/issues`, {
               method: 'POST',
@@ -1020,36 +1218,198 @@ export function App() {
         />
       )}
 
-      <Modal open={newWsOpen} onClose={() => setNewWsOpen(false)} title="Create New Workspace" widthClass="max-w-[440px]">
+      <Modal open={newWsOpen} onClose={() => setNewWsOpen(false)} title={t('ws.createTitle')} widthClass="max-w-[440px]">
         <form onSubmit={createWorkspace} className="space-y-4">
-          <p className="text-xs text-[var(--text-secondary)]">Unlimited workspaces, projects, issues, and members.</p>
-          <input
-            required
-            value={wsName}
-            onChange={(e) => {
-              setWsName(e.target.value);
-              setWsSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
-            }}
-            placeholder="Workspace name (e.g. Client Agency)"
-            className="w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm outline-none"
-          />
-          <input
-            required
-            value={wsSlug}
-            onChange={(e) => setWsSlug(e.target.value)}
-            placeholder="workspace-slug"
-            className="font-mono-code w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none"
-          />
+          <p className="text-xs text-[var(--text-secondary)]">{t('ws.createDesc')}</p>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">{t('ws.nameLabel')}</label>
+            <input
+              required
+              value={wsName}
+              onChange={(e) => {
+                setWsName(e.target.value);
+                setWsSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''));
+              }}
+              placeholder="Workspace name (e.g. Client Agency)"
+              className="rencana-input w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">{t('ws.slugLabel')}</label>
+            <input
+              required
+              value={wsSlug}
+              onChange={(e) => setWsSlug(e.target.value)}
+              placeholder="workspace-slug"
+              className="rencana-input font-mono-code w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">{t('ws.timezoneLabel')}</label>
+            <TimezoneSelect value={wsTimezone} onChange={setWsTimezone} />
+          </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => setNewWsOpen(false)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button type="submit" variant="primary">
-              Create Workspace
+              {t('ws.createBtn')}
             </Button>
           </div>
         </form>
       </Modal>
+
+      <Modal open={editWsOpen} onClose={() => setEditWsOpen(false)} title={t('ws.editTitle')} widthClass="max-w-[440px]">
+        <form onSubmit={saveWorkspaceEdit} className="space-y-4">
+          {editWsError && (
+            <div role="alert" className="rencana-callout-danger rounded-xl px-3 py-2 text-xs font-medium">
+              {editWsError}
+            </div>
+          )}
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">{t('ws.nameLabel')}</label>
+            <input
+              required
+              maxLength={80}
+              value={editWsName}
+              onChange={(e) => setEditWsName(e.target.value)}
+              placeholder="Workspace name"
+              className="rencana-input w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">{t('ws.slugLabel')}</label>
+            <input
+              required
+              maxLength={60}
+              value={editWsSlug}
+              onChange={(e) => setEditWsSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+              placeholder="workspace-slug"
+              className="rencana-input font-mono-code w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[var(--text-body)]">{t('ws.timezoneLabel')}</label>
+            <TimezoneSelect value={editWsTimezone} onChange={setEditWsTimezone} />
+          </div>
+          <div className="flex flex-col-reverse gap-3 border-t border-[var(--border-subtle)] pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <Button
+              type="button"
+              variant="ghost"
+              className="justify-center px-2.5 text-xs text-red-600 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400 sm:justify-start"
+              onClick={() => {
+                setEditWsOpen(false);
+                setDeleteWsConfirm('');
+                setDeleteWsError('');
+                setDeleteWsOpen(true);
+              }}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> {t('nav.deleteWorkspace')}
+            </Button>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setEditWsOpen(false)}>
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" variant="primary" disabled={editWsSaving || !editWsName.trim() || !editWsSlug.trim()}>
+                {editWsSaving ? t('common.saving') : t('ws.saveChanges')}
+              </Button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={deleteWsOpen} onClose={() => setDeleteWsOpen(false)} title={t('ws.deleteTitle')} widthClass="max-w-[440px]">
+        <form onSubmit={confirmDeleteWorkspace} className="space-y-4">
+          <div className="rencana-callout-danger rounded-[14px] px-3.5 py-3 text-xs leading-5">
+            <strong>{currentWs?.name}</strong> — {t('ws.deleteWarn')}
+          </div>
+          {deleteWsError && (
+            <div role="alert" className="rencana-callout-danger rounded-xl px-3 py-2 text-xs font-medium">
+              {deleteWsError}
+            </div>
+          )}
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[var(--text-body)]">
+              {t('ws.typeToConfirm')}:{' '}
+              <span className="font-mono-code rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-semibold text-[var(--text-primary)]">
+                {currentWs?.name}
+              </span>
+            </label>
+            <input
+              required
+              autoFocus
+              value={deleteWsConfirm}
+              onChange={(e) => setDeleteWsConfirm(e.target.value)}
+              placeholder={currentWs?.name || ''}
+              className="rencana-input rencana-input-danger w-full rounded-[12px] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setDeleteWsOpen(false)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              variant="danger"
+              disabled={deleteWsBusy || deleteWsConfirm.trim() !== (currentWs?.name || '')}
+            >
+              {deleteWsBusy ? t('common.deleting') : t('ws.deleteTitle')}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Floating Workspace Options Dropdown */}
+      {wsMenu && currentWs && (
+        <div
+          style={{ top: wsMenu.top, left: wsMenu.left }}
+          onClick={(e) => e.stopPropagation()}
+          className="rencana-popover-down-right fixed z-50 w-44 rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setEditWsName(currentWs.name || '');
+              setEditWsSlug(currentWs.slug || '');
+              setEditWsTimezone(currentWs.timezone || 'UTC');
+              setEditWsError('');
+              setEditWsOpen(true);
+              setWsMenu(null);
+              setMobileMenuOpen(false);
+            }}
+            className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Pencil className="h-3.5 w-3.5" /> {t('nav.editWorkspace')}
+          </button>
+          {canCreateWorkspace && (
+            <button
+              type="button"
+              onClick={() => {
+                setNewWsOpen(true);
+                setWsMenu(null);
+                setMobileMenuOpen(false);
+              }}
+              className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" /> {t('nav.newWorkspace')}
+            </button>
+          )}
+          <div className="my-1 h-px bg-[var(--border-subtle)]" />
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteWsConfirm('');
+              setDeleteWsError('');
+              setDeleteWsOpen(true);
+              setWsMenu(null);
+              setMobileMenuOpen(false);
+            }}
+            className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-500/[0.06] dark:text-red-400 dark:hover:bg-red-500/[0.08] cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" /> {t('nav.deleteWorkspace')}
+          </button>
+        </div>
+      )}
 
       <Modal open={newProjOpen} onClose={() => setNewProjOpen(false)} title="Create Project" widthClass="max-w-[440px]">
         <form onSubmit={createProject} className="space-y-4">
@@ -1086,7 +1446,7 @@ export function App() {
         <div
           style={{ bottom: userMenu.bottom, left: userMenu.left }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-40 rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+          className="rencana-popover-up-right fixed z-50 w-44 rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
         >
           <button
             type="button"
@@ -1097,7 +1457,7 @@ export function App() {
               setUserMenu(null);
               setMobileMenuOpen(false);
             }}
-            className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Pencil className="h-3.5 w-3.5" /> Edit Profile
           </button>
@@ -1109,7 +1469,7 @@ export function App() {
               await api('/api/auth/logout', { method: 'POST' });
               qc.invalidateQueries({ queryKey: ['me'] });
             }}
-            className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-500/[0.06] dark:text-red-400 dark:hover:bg-red-500/[0.08] cursor-pointer"
+            className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-500/[0.06] dark:text-red-400 dark:hover:bg-red-500/[0.08] cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" /> Sign out
           </button>
@@ -1121,7 +1481,7 @@ export function App() {
         <div
           style={{ top: projMenu.top, left: projMenu.left }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-36 rounded-[14px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
+          className="rencana-popover-down-right fixed z-50 w-38 rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-1.5 shadow-xl"
         >
           <button
             type="button"
@@ -1130,7 +1490,7 @@ export function App() {
               setRenamingProj({ id: projMenu.id, where: 'sidebar' });
               setProjMenu(null);
             }}
-            className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-[var(--text-body)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Pencil className="h-3.5 w-3.5" /> Rename
           </button>
@@ -1141,7 +1501,7 @@ export function App() {
               setProjMenu(null);
               deleteProject(id, name);
             }}
-            className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-500/[0.06] dark:text-red-400 dark:hover:bg-red-500/[0.08] cursor-pointer"
+            className="rencana-press flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left text-xs font-medium text-red-600 hover:bg-red-500/[0.06] dark:text-red-400 dark:hover:bg-red-500/[0.08] cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" /> Remove
           </button>
@@ -1153,7 +1513,7 @@ export function App() {
         <div
           style={{ top: colorPicker.top, left: colorPicker.left }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-[196px] rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-xl"
+          className="rencana-popover-down-left fixed z-50 w-[196px] rounded-[16px] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-xl"
         >
           <div className="mb-2 text-[11px] font-semibold text-[var(--text-secondary)]">Project color</div>
           <div className="grid grid-cols-6 gap-1.5">
@@ -1167,7 +1527,7 @@ export function App() {
                   setColorPicker(null);
                 }}
                 style={{ background: hex }}
-                className={`h-6 w-6 rounded-[7px] transition hover:scale-110 cursor-pointer ${
+                className={`rencana-press h-6 w-6 rounded-[7px] hover:scale-110 cursor-pointer ${
                   colorPicker.color.toLowerCase() === hex.toLowerCase()
                     ? 'ring-2 ring-[var(--text-primary)] ring-offset-1'
                     : ''
@@ -1231,16 +1591,16 @@ export function App() {
             </div>
           )}
 
-          <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
-            <Button type="button" variant="secondary" className="text-xs" onClick={() => setIsDark((d) => !d)}>
-              {isDark ? 'Light Mode' : 'Dark Mode'}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <Button type="button" variant="secondary" className="py-1.5 text-xs" onClick={() => setIsDark((d) => !d)}>
+              {isDark ? t('settings.themeLight') : t('settings.themeDark')}
             </Button>
             <div className="flex gap-2">
               <Button type="button" variant="secondary" onClick={() => setProfileOpen(false)}>
-                Close
+                {t('common.close')}
               </Button>
               <Button type="submit" variant="primary" disabled={profileSaving || !profileName.trim()}>
-                {profileSaving ? 'Saving...' : 'Save'}
+                {profileSaving ? t('common.saving') : t('common.save')}
               </Button>
             </div>
           </div>
@@ -1252,10 +1612,26 @@ export function App() {
           open={cmdOpen}
           onClose={() => setCmdOpen(false)}
           workspaceId={wsId}
+          isDark={isDark}
           onSelectIssue={(pid, iid) => {
             setActiveProjectId(pid);
             setSection('project');
             setSelectedIssueId(iid);
+          }}
+          onQuickAction={(action) => {
+            if (action === 'new-issue' && projId) {
+              setCreateDefaultState(undefined);
+              setCreateIssueOpen(true);
+            } else if (action === 'inbox') {
+              setSection('inbox');
+              setSelectedIssueId(null);
+            } else if (action === 'kanban' || action === 'table' || action === 'timeline' || action === 'calendar') {
+              setSection('project');
+              setSelectedIssueId(null);
+              setActiveView(action);
+            } else if (action === 'theme') {
+              setIsDark((d) => !d);
+            }
           }}
         />
       )}

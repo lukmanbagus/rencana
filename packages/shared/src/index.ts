@@ -26,6 +26,15 @@ export type AgentRunStatus = (typeof AGENT_RUN_STATUSES)[number];
 export const EMAIL_PROVIDERS = ['resend', 'brevo', 'smtp'] as const;
 export type EmailProvider = (typeof EMAIL_PROVIDERS)[number];
 
+export const AI_CONNECTION_MODES = ['api', 'local_cli'] as const;
+export type AiConnectionMode = (typeof AI_CONNECTION_MODES)[number];
+
+export const AI_API_PRESETS = ['openai', 'anthropic', 'gemini', 'openrouter', 'ollama', 'custom'] as const;
+export type AiApiPreset = (typeof AI_API_PRESETS)[number];
+
+export const LOCAL_CLI_PRESETS = ['claude', 'codex', 'gemini', 'opencode', 'ollama', 'custom'] as const;
+export type LocalCliPreset = (typeof LOCAL_CLI_PRESETS)[number];
+
 export const DEFAULT_STATES: Array<{ name: string; category: StateCategory; color: string; position: number }> = [
   { name: 'Backlog', category: 'backlog', color: '#9CA3AF', position: 0 },
   { name: 'Todo', category: 'unstarted', color: '#6B7280', position: 1 },
@@ -105,6 +114,8 @@ export const createWorkspaceSchema = z.object({
     .max(60),
   timezone: z.string().trim().max(60).default('UTC'),
 });
+
+export const updateWorkspaceSchema = createWorkspaceSchema.partial();
 
 export const createProjectSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -192,4 +203,27 @@ export const createSavedViewSchema = z.object({
   type: z.enum(VIEW_TYPES),
   config: z.record(z.unknown()).default({}),
   isShared: z.boolean().default(false),
+});
+
+export const aiConnectionSchema = z.object({
+  enabled: z.boolean().default(true),
+  mode: z.enum(AI_CONNECTION_MODES).default('api'),
+  apiPreset: z.enum(AI_API_PRESETS).optional().default('openai'),
+  baseUrl: z.string().trim().max(500).optional().default(''),
+  apiKey: z.string().max(500).optional().default(''),
+  model: z.string().trim().max(120).optional().default(''),
+  cliTool: z.enum(LOCAL_CLI_PRESETS).optional().default('claude'),
+  bridgeUrl: z.string().trim().max(500).optional().default('http://127.0.0.1:8788'),
+  bridgeToken: z.string().max(300).optional().default(''),
+  cliCommand: z.string().trim().max(500).optional().default(''),
+  cliModel: z.string().trim().max(120).optional().default(''),
+  defaultPrompt: z.string().max(4000).optional().default(''),
+});
+
+export const generateDescriptionSchema = z.object({
+  title: z.string().trim().max(300).optional().default(''),
+  customPrompt: z.string().trim().max(4000).optional().default(''),
+  projectName: z.string().trim().max(120).optional().default(''),
+  priority: z.string().trim().max(30).optional().default(''),
+  existingDescription: z.string().max(10000).optional().default(''),
 });

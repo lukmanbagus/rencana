@@ -1,17 +1,28 @@
 import { Hono } from 'hono';
 import {
+  aiConnectionSchema,
   createAgentSchema,
   createProjectSchema,
   createSavedViewSchema,
   createWebhookSchema,
   createWorkspaceSchema,
   emailSettingsSchema,
+  generateDescriptionSchema,
   inviteMemberSchema,
+  updateWorkspaceSchema,
 } from '@rencana/shared';
 import type { AppEnv } from '../types';
 import { requireAuth, requireInstanceAdmin, requireWorkspaceRole } from '../middleware/auth';
 import { RencanaService } from '../services/rencana-service';
 import { loadEmailConfig, maskEmailConfig, renderInviteEmail, saveEmailConfig, sendEmail } from '../lib/email';
+import {
+  buildWorkItemPrompt,
+  callAiApi,
+  fetchAvailableModels,
+  loadAiConnection,
+  maskAiConnection,
+  saveAiConnection,
+} from '../lib/ai';
 
 export const workspaceRoutes = new Hono<AppEnv>();
 
@@ -57,6 +68,28 @@ workspaceRoutes.get('/:wsId', requireWorkspaceRole(), async (c) => {
   const svc = new RencanaService(c.env);
   const workspace = await svc.getWorkspace(c.req.param('wsId'));
   return c.json({ workspace });
+});
+
+workspaceRoutes.patch('/:wsId', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = updateWorkspaceSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'Invalid workspace data', details: parsed.error.flatten() }, 400);
+
+  const svc = new RencanaService(c.env);
+  try {
+    const workspace = await svc.updateWorkspace(c.req.param('wsId'), parsed.data);
+    if (!workspace) return c.json({ error: 'Workspace not found' }, 404);
+    return c.json({ workspace });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Workspace slug already exists' }, 409);
+  }
+});
+
+workspaceRoutes.delete('/:wsId', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const svc = new RencanaService(c.env);
+  const ok = await svc.deleteWorkspace(c.req.param('wsId'));
+  if (!ok) return c.json({ error: 'Workspace not found' }, 404);
+  return c.json({ ok: true });
 });
 
 workspaceRoutes.get('/:wsId/export', requireWorkspaceRole(['owner', 'admin']), async (c) => {
@@ -276,6 +309,95 @@ workspaceRoutes.post('/:wsId/agents/:agentId/rotate-key', requireWorkspaceRole([
   return c.json({ apiKey });
 });
 
+// --- AI Provider & Local CLI Connection + Work Item Description Generator ---
+
+workspaceRoutes.get('/:wsId/ai-connection', requireWorkspaceRole(), async (c) => {
+  const cfg = await loadAiConnection(c.env, c.req.param('wsId'));
+  return c.json({ config: maskAiConnection(cfg), configured: Boolean(cfg && cfg.enabled) });
+});
+
+workspaceRoutes.put('/:wsId/ai-connection', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = aiConnectionSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'Invalid AI connection settings', details: parsed.error.flatten() }, 400);
+  const saved = await saveAiConnection(c.env, c.req.param('wsId'), parsed.data, c.get('user')!.id);
+  return c.json({ ok: true, config: maskAiConnection(saved) });
+});
+
+workspaceRoutes.post('/:wsId/ai/models', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const wsId = c.req.param('wsId');
+  const body = await c.req.json().catch(() => ({}));
+  const existing = await loadAiConnection(c.env, wsId);
+
+  const apiPreset = (typeof body.apiPreset === 'string' ? body.apiPreset : existing?.apiPreset || 'openai') as any;
+  const baseUrl = typeof body.baseUrl === 'string' && body.baseUrl.trim() ? body.baseUrl.trim() : existing?.baseUrl || '';
+  const rawKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+  const apiKey = rawKey && !rawKey.includes('••••') ? rawKey : existing?.apiKey;
+
+  try {
+    const res = await fetchAvailableModels({ apiPreset, baseUrl, apiKey });
+    return c.json({ ok: true, models: res.models, count: res.models.length, latencyMs: res.latencyMs });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Failed to fetch models' }, 502);
+  }
+});
+
+workspaceRoutes.post('/:wsId/ai/test', requireWorkspaceRole(['owner', 'admin']), async (c) => {
+  const cfg = await loadAiConnection(c.env, c.req.param('wsId'));
+  if (!cfg || !cfg.enabled) {
+    return c.json({ ok: false, error: 'AI connection is not configured or disabled.' }, 400);
+  }
+  if (cfg.mode === 'local_cli') {
+    return c.json({
+      ok: true,
+      mode: 'local_cli',
+      message: 'Local Agent CLI runs directly from your browser via the local bridge.',
+      bridgeUrl: cfg.bridgeUrl,
+      cliTool: cfg.cliTool,
+    });
+  }
+  try {
+    const res = await callAiApi(cfg, 'Reply with exactly: OK', 'Connection test');
+    return c.json({ ok: true, provider: res.provider, model: res.model, latencyMs: res.latencyMs, reply: res.text.slice(0, 80) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'AI connection test failed' }, 502);
+  }
+});
+
+workspaceRoutes.post('/:wsId/ai/generate-description', requireWorkspaceRole(['owner', 'admin', 'member']), async (c) => {
+  const wsId = c.req.param('wsId');
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = generateDescriptionSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: 'Invalid prompt payload', details: parsed.error.flatten() }, 400);
+  if (!parsed.data.title && !parsed.data.customPrompt) {
+    return c.json({ error: 'Provide a work item title or a custom prompt.' }, 400);
+  }
+
+  const cfg = await loadAiConnection(c.env, wsId);
+  if (!cfg || !cfg.enabled) {
+    return c.json({ error: 'AI connection is not configured yet. Open Agents to connect an API Agent or Local CLI.' }, 400);
+  }
+  if (cfg.mode !== 'api') {
+    return c.json({ error: 'Workspace is set to Local Agent CLI mode. Use the local bridge directly from the browser.' }, 400);
+  }
+
+  try {
+    const { systemPrompt, userPrompt } = buildWorkItemPrompt({
+      ...parsed.data,
+      workspaceDefaultPrompt: cfg.defaultPrompt,
+    });
+    const res = await callAiApi(cfg, systemPrompt, userPrompt);
+    return c.json({
+      description: res.text,
+      provider: res.provider,
+      model: res.model,
+      latencyMs: res.latencyMs,
+    });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : 'Failed to generate description' }, 502);
+  }
+});
+
 // --- Webhooks ---
 
 workspaceRoutes.get('/:wsId/webhooks', requireWorkspaceRole(['owner', 'admin']), async (c) => {
@@ -395,26 +517,114 @@ adminRoutes.post('/email/test', requireInstanceAdmin, async (c) => {
 
 adminRoutes.get('/health', requireInstanceAdmin, async (c) => {
   let d1Ok = false;
-  let r2Ok = false;
+  let d1LatencyMs = 0;
+  let stats = { workspaces: 0, projects: 0, issues: 0, users: 0, agents: 0 };
+  let attachmentsCount = 0;
+  let attachmentsBytes = 0;
+
+  const d1Start = Date.now();
   try {
-    await c.env.DB.prepare('SELECT 1').first();
+    const [wsC, prjC, issC, usrC, agC, attC] = await Promise.all([
+      c.env.DB.prepare('SELECT COUNT(*) as c FROM workspaces WHERE archived_at IS NULL').first<{ c: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) as c FROM projects WHERE archived_at IS NULL').first<{ c: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) as c FROM issues').first<{ c: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) as c FROM users WHERE is_agent = 0').first<{ c: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) as c FROM agents').first<{ c: number }>(),
+      c.env.DB.prepare('SELECT COUNT(*) as c, COALESCE(SUM(size), 0) as total_bytes FROM attachments').first<{
+        c: number;
+        total_bytes: number;
+      }>(),
+    ]);
     d1Ok = true;
+    d1LatencyMs = Date.now() - d1Start;
+    stats = {
+      workspaces: Number(wsC?.c || 0),
+      projects: Number(prjC?.c || 0),
+      issues: Number(issC?.c || 0),
+      users: Number(usrC?.c || 0),
+      agents: Number(agC?.c || 0),
+    };
+    attachmentsCount = Number(attC?.c || 0);
+    attachmentsBytes = Number(attC?.total_bytes || 0);
   } catch {
     d1Ok = false;
+    d1LatencyMs = Date.now() - d1Start;
   }
+
+  let r2Ok = false;
+  let r2LatencyMs = 0;
+  const r2Start = Date.now();
   try {
     await c.env.BUCKET.list({ limit: 1 });
     r2Ok = true;
   } catch {
     r2Ok = false;
   }
+  r2LatencyMs = Date.now() - r2Start;
+
+  const emailRow = await c.env.DB.prepare('SELECT is_encrypted, updated_at FROM settings WHERE key = ?')
+    .bind('email_config')
+    .first<{ is_encrypted: number; updated_at: number }>()
+    .catch(() => null);
   const emailCfg = await loadEmailConfig(c.env);
+
+  const reqUrl = new URL(c.req.url);
+  const isLocal = reqUrl.hostname === 'localhost' || reqUrl.hostname === '127.0.0.1';
+  const cfMeta = (c.req.raw as Request & { cf?: { colo?: string; country?: string } }).cf;
+
+  const providerLabels: Record<string, string> = {
+    resend: 'Resend (HTTP API)',
+    brevo: 'Brevo (REST API v3)',
+    smtp: 'Custom SMTP (Cloudflare Sockets)',
+  };
+
   return c.json({
     status: d1Ok && r2Ok ? 'healthy' : 'degraded',
     services: {
       d1: d1Ok ? 'connected' : 'error',
       r2: r2Ok ? 'connected' : 'error',
       email: emailCfg ? emailCfg.provider : 'unconfigured',
+    },
+    cloudflare: {
+      worker: {
+        status: 'active',
+        name: c.env.APP_NAME || 'Rencana',
+        environment: isLocal ? 'Local (Miniflare)' : 'Cloudflare Edge',
+        colo: cfMeta?.colo || (isLocal ? 'LOCAL' : 'EDGE'),
+        country: cfMeta?.country || null,
+        assetsEnabled: Boolean(c.env.ASSETS),
+        cronSchedule: '0 8 * * * (Daily UTC)',
+        maxUploadMb: Number(c.env.MAX_UPLOAD_MB || 25),
+      },
+      d1: {
+        status: d1Ok ? 'connected' : 'error',
+        binding: 'DB',
+        databaseName: 'rencana-db',
+        latencyMs: d1LatencyMs,
+        stats,
+      },
+      r2: {
+        status: r2Ok ? 'connected' : 'error',
+        binding: 'BUCKET',
+        bucketName: 'rencana-files',
+        latencyMs: r2LatencyMs,
+        attachmentsCount,
+        attachmentsBytes,
+      },
+    },
+    email: {
+      status: emailCfg ? 'configured' : 'unconfigured',
+      provider: emailCfg ? emailCfg.provider : 'unconfigured',
+      providerLabel: emailCfg ? providerLabels[emailCfg.provider] || emailCfg.provider : 'Emergency Console Fallback',
+      source: emailRow ? 'd1-encrypted' : emailCfg ? 'cloudflare-env' : 'none',
+      encrypted: Boolean(emailRow?.is_encrypted),
+      updatedAt: emailRow?.updated_at || null,
+      fromName: emailCfg?.fromName || null,
+      fromEmail: emailCfg?.fromEmail || null,
+      smtpHost: emailCfg?.provider === 'smtp' ? emailCfg.smtpHost || null : null,
+      smtpPort: emailCfg?.provider === 'smtp' ? emailCfg.smtpPort || 587 : null,
+      smtpEncryption: emailCfg?.provider === 'smtp' ? emailCfg.smtpEncryption || 'starttls' : null,
+      hasCredentials: Boolean(emailCfg?.apiKey || emailCfg?.smtpPassword),
     },
     timestamp: Date.now(),
   });

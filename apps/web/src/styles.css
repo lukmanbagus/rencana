@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --bg-canvas: #F3F1EE;
@@ -20,6 +21,25 @@
   --avatar-human-fg: #9A3412;
   --avatar-agent-bg: #111827;
   --avatar-agent-fg: #FFFFFF;
+
+  /* Semantic callout tokens (WCAG AA+ on light surface) */
+  --warning-bg: #FEF7EC;
+  --warning-border: #F5D099;
+  --warning-fg: #7C3E08;
+  --danger-bg: #FEF2F2;
+  --danger-border: #FECACA;
+  --danger-fg: #991B1B;
+  --success-bg: #F0FDF4;
+  --success-border: #BBF7D0;
+  --success-fg: #166534;
+  --info-bg: #FFF5EE;
+  --info-border: #FBD3B6;
+  --info-fg: #9A3412;
+
+  /* Emil Kowalski custom easing curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 html.dark {
@@ -42,10 +62,25 @@ html.dark {
   --avatar-human-fg: #FDBA8C;
   --avatar-agent-bg: #F3F4F6;
   --avatar-agent-fg: #0E0F11;
+
+  /* Semantic callout tokens (WCAG AA+ on dark surface) */
+  --warning-bg: #2A2012;
+  --warning-border: #5C4018;
+  --warning-fg: #FCD68A;
+  --danger-bg: #2B1517;
+  --danger-border: #63252A;
+  --danger-fg: #FCA5A5;
+  --success-bg: #11261A;
+  --success-border: #1E5034;
+  --success-fg: #86EFAC;
+  --info-bg: #2B1A12;
+  --info-border: #63351D;
+  --info-fg: #FDBA8C;
 }
 
 * {
   box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -54,33 +89,158 @@ body {
   background: var(--bg-canvas);
   color: var(--text-primary);
   font-size: 14px;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   overscroll-behavior: contain;
+}
+
+/* Crisp keyboard focus ring across interactive controls */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
 }
 
 .font-mono-code {
   font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Semantic callout banners (synced strictly with html.dark) */
+.rencana-callout-warning {
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-border);
+  color: var(--warning-fg);
+}
+
+.rencana-callout-danger {
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-fg);
+}
+
+.rencana-callout-success {
+  background: var(--success-bg);
+  border: 1px solid var(--success-border);
+  color: var(--success-fg);
+}
+
+.rencana-callout-info {
+  background: var(--info-bg);
+  border: 1px solid var(--info-border);
+  color: var(--info-fg);
+}
+
+/* Subtle native scrollbars that stay out of the way */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-muted) 32%, transparent);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--text-secondary) 55%, transparent);
+}
+
+/* Interactive pressable base (tactile scale on press) */
+.rencana-press {
+  transition:
+    transform 150ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    opacity 150ms ease;
+}
+
+.rencana-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Standardized form input focus & transition */
+.rencana-input {
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.rencana-input:focus {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-primary) 14%, transparent);
+}
+
+.rencana-input-danger:focus {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.14);
+}
+
+/* Faster perceived loading spinner (Emil: faster spin = faster perceived load) */
+@keyframes rencanaSpinFast {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rencana-spin-fast {
+  animation: rencanaSpinFast 650ms linear infinite;
+}
+
+/* Card surface elevation — hover lift strictly gated to fine pointer devices */
 .rencana-card-shadow {
-  box-shadow: 0 2px 6px rgba(17, 24, 39, 0.06);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease;
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.05), 0 1px 2px rgba(17, 24, 39, 0.03);
+  transition:
+    transform 180ms var(--ease-out),
+    box-shadow 180ms var(--ease-out),
+    border-color 150ms ease;
 }
 
-.rencana-card-shadow:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(17, 24, 39, 0.08);
+@media (hover: hover) and (pointer: fine) {
+  .rencana-card-shadow:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 16px rgba(17, 24, 39, 0.08), 0 1px 3px rgba(17, 24, 39, 0.04);
+  }
+
+  html.dark .rencana-card-shadow:hover {
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+}
+
+.rencana-card-shadow:active {
+  transform: scale(0.985);
 }
 
 .rencana-drag-shadow {
-  box-shadow: 0 12px 28px rgba(255, 107, 26, 0.25);
+  box-shadow: 0 14px 30px rgba(255, 107, 26, 0.22), 0 4px 10px rgba(17, 24, 39, 0.12);
   outline: 2px solid var(--accent-soft);
 }
 
+/* Main rounded canvas frame */
+.rencana-shell-frame {
+  box-shadow:
+    0 1px 2px rgba(17, 24, 39, 0.04),
+    0 0 0 1px color-mix(in srgb, var(--border-default) 72%, transparent);
+}
+
+html.dark .rencana-shell-frame {
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.35),
+    0 0 0 1px var(--border-default);
+}
+
+/* Animations — never start from scale(0), always use custom ease-out */
 @keyframes rencanaFadeSlide {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -91,7 +251,7 @@ body {
 @keyframes rencanaModalIn {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(8px);
+    transform: scale(0.96) translateY(6px);
   }
   to {
     opacity: 1;
@@ -99,20 +259,126 @@ body {
   }
 }
 
+@keyframes rencanaBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rencanaPopoverDown {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes rencanaPopoverUp {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes rencanaDrawerLeft {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes rencanaFadeOnly {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .rencana-view-enter {
-  animation: rencanaFadeSlide 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rencanaFadeSlide 170ms var(--ease-out) both;
+}
+
+.rencana-backdrop-enter {
+  animation: rencanaBackdropIn 160ms ease both;
 }
 
 .rencana-modal-enter {
-  animation: rencanaModalIn 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: center;
+  animation: rencanaModalIn 200ms var(--ease-out) both;
 }
 
+/* Origin-aware popovers */
+.rencana-popover-down-left {
+  transform-origin: top left;
+  animation: rencanaPopoverDown 150ms var(--ease-out) both;
+}
+
+.rencana-popover-down-right {
+  transform-origin: top right;
+  animation: rencanaPopoverDown 150ms var(--ease-out) both;
+}
+
+.rencana-popover-up-left {
+  transform-origin: bottom left;
+  animation: rencanaPopoverUp 150ms var(--ease-out) both;
+}
+
+.rencana-popover-up-right {
+  transform-origin: bottom right;
+  animation: rencanaPopoverUp 150ms var(--ease-out) both;
+}
+
+.rencana-drawer-left {
+  animation: rencanaDrawerLeft 280ms var(--ease-drawer) both;
+}
+
+/* Subtle non-uniform stagger for grouped metric/status cards (30-40ms steps) */
+.rencana-stagger-1 {
+  animation: rencanaFadeSlide 200ms var(--ease-out) 0ms both;
+}
+.rencana-stagger-2 {
+  animation: rencanaFadeSlide 200ms var(--ease-out) 40ms both;
+}
+.rencana-stagger-3 {
+  animation: rencanaFadeSlide 200ms var(--ease-out) 75ms both;
+}
+.rencana-stagger-4 {
+  animation: rencanaFadeSlide 200ms var(--ease-out) 105ms both;
+}
+
+/* Reduced motion: keep gentle opacity transitions, remove positional/scale motion */
 @media (prefers-reduced-motion: reduce) {
   .rencana-view-enter,
-  .rencana-modal-enter {
-    animation: none;
+  .rencana-modal-enter,
+  .rencana-popover-down-left,
+  .rencana-popover-down-right,
+  .rencana-popover-up-left,
+  .rencana-popover-up-right,
+  .rencana-drawer-left,
+  .rencana-stagger-1,
+  .rencana-stagger-2,
+  .rencana-stagger-3,
+  .rencana-stagger-4 {
+    animation: rencanaFadeOnly 150ms ease both;
   }
-  .rencana-card-shadow:hover {
+
+  .rencana-card-shadow:hover,
+  .rencana-card-shadow:active,
+  .rencana-press:active:not(:disabled) {
     transform: none;
   }
 }

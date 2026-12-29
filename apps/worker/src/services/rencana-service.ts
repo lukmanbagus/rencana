@@ -247,6 +247,56 @@ export class RencanaService {
     return this.getWorkspace(id);
   }
 
+  async updateWorkspace(
+    workspaceId: string,
+    patch: { name?: string; slug?: string; timezone?: string }
+  ) {
+    const sets: string[] = [];
+    const args: unknown[] = [];
+    if (patch.name !== undefined) {
+      sets.push('name = ?');
+      args.push(patch.name.trim());
+    }
+    if (patch.slug !== undefined) {
+      sets.push('slug = ?');
+      args.push(patch.slug.trim().toLowerCase());
+    }
+    if (patch.timezone !== undefined) {
+      sets.push('timezone = ?');
+      args.push(patch.timezone.trim());
+    }
+    if (!sets.length) return this.getWorkspace(workspaceId);
+    await this.db
+      .prepare(`UPDATE workspaces SET ${sets.join(', ')} WHERE id = ? AND archived_at IS NULL`)
+      .bind(...args, workspaceId)
+      .run();
+    return this.getWorkspace(workspaceId);
+  }
+
+  async deleteWorkspace(workspaceId: string): Promise<boolean> {
+    const existing = await this.getWorkspace(workspaceId);
+    if (!existing) return false;
+
+    // Best-effort cleanup of R2 attachments belonging to this workspace
+    try {
+      const { results: atts } = await this.db
+        .prepare('SELECT r2_key FROM attachments WHERE workspace_id = ?')
+        .bind(workspaceId)
+        .all<{ r2_key: string }>();
+      if (atts.length > 0) {
+        await Promise.all(atts.map((a) => this.env.BUCKET.delete(a.r2_key).catch(() => {})));
+      }
+    } catch {
+      // Ignore R2 cleanup failures so DB deletion still completes
+    }
+
+    // Delete issues first because issues.state_id references states(id) without ON DELETE CASCADE
+    await this.db.prepare('DELETE FROM issues WHERE workspace_id = ?').bind(workspaceId).run();
+    await this.db.prepare('DELETE FROM settings WHERE key = ?').bind(`ai_connection:${workspaceId}`).run();
+    await this.db.prepare('DELETE FROM workspaces WHERE id = ?').bind(workspaceId).run();
+    return true;
+  }
+
   // --- Members & Invitations ---
 
   async listMembers(workspaceId: string) {
